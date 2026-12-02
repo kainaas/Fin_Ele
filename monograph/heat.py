@@ -1,12 +1,12 @@
 import numpy as np
 import firedrake as fd
 from firedrake.output import VTKFile
+from io import TextIOWrapper
 
-
-def solve_heat(
+def solve_heat_theta_method(
     mesh, 
     Vh, 
-    method:str,
+    theta:float,
     dt: float,
     Ti: tuple[float, float],
     alpha, 
@@ -14,10 +14,12 @@ def solve_heat(
     ic, 
     dbc: list, 
     nbc: dict|None = None, 
-    save_name:str|None = None
+    save_name:str|None = None,
+    steps_to_save: int = 1,
+    exact_sol = None
 ):
     '''
-    Solves the heat equation.
+    Solves the heat equation with theta method. Dirichlet and Neumann conditions must be constant
 
     Parameters
     ----------
@@ -25,8 +27,8 @@ def solve_heat(
         mesh in which we're solving the equation.
     Vh: fd.FunctionSpace
         Chosen function space to get the result
-    method: str
-        may be "IE" (implicit euler) or "CN" (Crank-Nicolson)
+    theta: float
+        theta = 0 => explicit Euler. theta = 1 => implicit Euler. theta = 1/2 => Crank-Nicolson
     dt: float
         Timestep size
     Ti: tuple[float, float]
@@ -43,6 +45,10 @@ def solve_heat(
         Dictionary with keys being where this bc is and value its UFL expression
     save_name: str|None
         If None, does not save the output for visualization. Else, saves the .pvd file
+    steps_to_save: int
+        Amount of consecutive steps until saving another frame for visualization
+    exact_sol : callable -> UFL expression
+        If given, plots the solution error and gives a .txt with the errors in every time step
     -----------
     Returns
         returns the solution
@@ -50,76 +56,299 @@ def solve_heat(
 
     outfile: VTKFile
     if not(save_name is None):
-        outfile = VTKFile(save_name)
+        outfile = VTKFile(save_name + ".pvd")
 
+    #Defining spce to plot the results
     V_out = fd.FunctionSpace(mesh, 'CG', 1)
     
+    #Creating the functions used in the functionals
     u_ = fd.Function(Vh)
     u, v = fd.TrialFunction(Vh), fd.TestFunction(Vh)
     x = fd.SpatialCoordinate(mesh)
+    f_, f__ = fd.Function(Vh), fd.Function(Vh)
 
+    u_out = fd.Function(V_out, name="Temperature")
+    err_out = fd.Function(V_out, name="Error")
+
+    #Project initial condition to the space we're working
     u_.project(ic)
 
+    #Variable to hold result
     uh = fd.Function(Vh)
 
+    u_out.project(u_)
+ 
+    if not save_name is None and exact_sol is None:
+        outfile.write(u_out, time=0.0)
+    elif not save_name is None:
+        err_out.project(fd.Constant(0.0))
+        outfile.write(u_out, err_out, time=Ti[0])
+    
     t = Ti[0] + dt
     Tf = Ti[1]
-    if method == "IE":
-        a = (
-            alpha * fd.inner(fd.grad(u), fd.grad(v))
-            + u * v / dt
+
+    f_.interpolate(f(Ti[0]))
+    
+
+    #Abstract form
+    #Bilinear form
+    a = (
+        fd.inner(u, v) /dt + theta * alpha * fd.inner(fd.grad(u), fd.grad(v))
+    ) * fd.dx
+    #Linear form
+    L = (
+            (theta * f__ +  (1.0 - theta) * f_) * v
+            + u_ * v / dt + (theta - 1.0) * alpha * fd.inner(fd.grad(u_), fd.grad(v))
         ) * fd.dx
-        while(t <= Tf):
-            L = (
-                f(t) * v
-                + u_ * v / dt
-            ) * fd.dx
 
-            if not(nbc is None):
-                for key, val in nbc.items():
-                    l += fd.inner(v, val) * fd.ds(key)
-            fd.solve(a == L, uh, bcs=dbc,solver_parameters={"ksp_type": "preonly", "pc_type": "lu"})
-            u_.assign(uh)
-            t += dt
-            outfile.write(fd.project(uh, V_out, name="Temperature"))
-
-    if method == "CN":
-        a = (
-            fd.inner(u, v) /dt + fd.inner(fd.grad(u), fd.grad(v)) / 2.0
-        ) * fd.dx
-        while(t <= Tf):
-            L = (
-                (f(t) + f(t-dt)) * v / 2.0
-                + u_ * v / dt - fd.inner(fd.grad(u_), fd.grad(v)) / 2.0
-            ) * fd.dx
-
-            if not(nbc is None):
-                for key, val in nbc.items():
-                    l += fd.inner(v, val) * fd.ds(key)
-            fd.solve(a == L, uh, bcs=dbc,solver_parameters={"ksp_type": "preonly", "pc_type": "lu"})
-            u_.assign(uh)
-            t += dt
-            outfile.write(fd.project(uh, V_out, name="Temperature"))
-    else:
-        raise RuntimeError("No known method for", method)
+    #Adding Neumann BCs
+    if not(nbc is None):
+        for key, val in nbc.items():
+            L += fd.inner(v, val) * fd.ds(key)
 
 
+    step = 1
+    file: TextIOWrapper
+    if not exact_sol is None:
+        file = open(save_name + ".txt", 'w')
+    while(t <= Tf):
+        f__.interpolate(f(t))
+        fd.solve(a == L, uh, bcs=dbc,solver_parameters={"ksp_type": "preonly", "pc_type": "lu"})
+        u_.assign(uh)
+        f_.assign(f__)
+        print(f"Time {t}, step done")
+
+        if step % steps_to_save == 0 and exact_sol is None and (not save_name is None):
+            u_out.project(uh)
+            outfile.write(u_out, time=t)
+            print("Output saved")
+        if not exact_sol is None:
+            exact = fd.Function(Vh)
+            exact.interpolate(exact_sol(t))
+            errorL2 = fd.errornorm(exact_sol(t), uh)
+            errorH1 = fd.errornorm(exact_sol(t), uh, 'H1')
+
+            u_out.project(uh)
+            err_out.project(uh - exact)
+
+            if step % steps_to_save == 0 and (not save_name is None):
+                outfile.write(u_out, err_out, time=t)
+                print("Output saved")
+                file.write(f"Time:{t:.3} \tL2 error:{errorL2:.6} \tH1 error:{errorH1:.6}\n")
+
+        t += dt
+        step += 1
+        
+    file.close()
 
 
 
-n = 32
-mesh = fd.RectangleMesh(nx=n, ny=n, Lx=np.pi, Ly=np.pi)
-Vh = fd.FunctionSpace(mesh, 'CG', degree=1)
-x = fd.SpatialCoordinate(mesh)
-
-alpha = fd.Constant(1.0)
-ic = fd.sin(x[0]) * fd.sin(x[1])
-source = lambda t: fd.exp(-t) * fd.sin(x[0]) * fd.sin(x[1])
-dbcs = [fd.DirichletBC(Vh, fd.Constant(0.0), sub_domain="on_boundary")]
-
-T = (0.0, 5.0)
-dt = 0.05
 
 
-solve_heat(mesh, Vh, "CN", dt, T, alpha, source, ic, dbcs, save_name="heat_CN.pvd")
 
+
+
+def solve_heat_heun(
+    mesh, 
+    Vh, 
+    dt: float,
+    Ti: tuple[float, float],
+    alpha, 
+    f, 
+    ic, 
+    dbc: list, 
+    nbc: dict|None = None, 
+    save_name:str|None = None,
+    steps_to_save: int = 1,
+    exact_sol = None
+):
+    '''
+    Solves the heat equation with RK2 Heun method. Dirichlet and Neumann conditions must be constant.
+
+    Parameters
+    ----------
+    mesh: gmsh mesh
+        mesh in which we're solving the equation.
+    Vh: fd.FunctionSpace
+        Chosen function space to get the result
+    dt: float
+        Timestep size
+    Ti: tuple[float, float]
+        The time interval. First field is the first time. SEcond field is the final time
+    alpha: UFL expression
+        Thermal diffusivity
+    f: callable
+        The source term of the PDE
+    ic: UFL expression
+        Initial condition of the IVP
+    dbc: list
+        list of fd.DirichletBC
+    nbc: dict
+        Dictionary with keys being where this bc is and value its UFL expression
+    save_name: str|None
+        If None, does not save the output for visualization. Else, saves the .pvd file
+    steps_to_save: int
+        Amount of consecutive steps until saving another frame for visualization
+    exact_sol : callable -> UFL expression
+        If given, plots the solution error and gives a .txt with the errors in every time step
+    -----------
+    Returns
+        returns the solution
+    '''
+    outfile: VTKFile
+    if not(save_name is None):
+        outfile = VTKFile(save_name + ".pvd")
+
+    #Defining spce to plot the results
+    V_out = fd.FunctionSpace(mesh, 'CG', 1)
+    
+    #Creating the functions used in the functionals
+    K1, K2 = fd.Function(Vh), fd.Function(Vh)
+    u0, u1 = fd.Function(Vh), fd.Function(Vh)
+    u, v = fd.TrialFunction(Vh), fd.TestFunction(Vh)
+    x = fd.SpatialCoordinate(mesh)
+    f_proj = fd.Function(Vh)
+
+    u_out = fd.Function(V_out, name="Temperature")
+    err_out = fd.Function(V_out, name="Error")
+
+    #Project initial condition to the space we're working
+    u0.project(ic)
+
+    u_out.project(u0)
+ 
+    if not save_name is None and exact_sol is None:
+        outfile.write(u_out, time=0.0)
+    elif not save_name is None:
+        err_out.project(fd.Constant(0.0))
+        outfile.write(u_out, err_out, time=Ti[0])
+    
+    t = Ti[0]
+    Tf = Ti[1]
+
+    f_proj.interpolate(f(Ti[0]))
+    
+
+    #Abstract form
+    #Bilinear form
+    lhs = fd.inner(v, u) *fd.dx(degree=2)
+    
+    #Linear forms
+    rhs1 = (fd.inner(f_proj, v) - alpha * fd.inner(fd.grad(u0), fd.grad(v))) * fd.dx(degree=2)
+
+    #Adding Neumann BCs
+    if not(nbc is None):
+        for key, val in nbc.items():
+            rhs1 += fd.inner(v, val) * fd.ds(key, degree=2)
+
+    rhs2 = fd.replace(rhs1, {u0: u1})
+
+    # Problem and solver definitions
+    params = {"ksp_type": "preonly", "pc_type": "lu"}
+    prob1 = fd.LinearVariationalProblem(lhs, rhs1, K1)
+    solv1 = fd.LinearVariationalSolver(prob1, solver_parameters=params)
+    
+    prob2 = fd.LinearVariationalProblem(lhs, rhs2, K2)
+    solv2 = fd.LinearVariationalSolver(prob2, solver_parameters=params)
+
+
+    step = 1
+    file: TextIOWrapper
+    if not exact_sol is None:
+        file = open(save_name + ".txt", 'w')
+    while(t <= Tf):
+        solv1.solve()
+        u1.assign(u0 + dt * K1)
+        
+        f_proj.interpolate(f(t + dt))
+        solv2.solve()
+        
+        u0.interpolate(u0 + fd.Constant(dt / 2.0) * (K1 + K2))
+        print(f"Time {t}, step done")
+
+        if step % steps_to_save == 0 and exact_sol is None and (not save_name is None):
+            u_out.project(u0)
+            outfile.write(u_out, time=t)
+            print("Output saved")
+        if not exact_sol is None:
+            exact = fd.Function(Vh)
+            exact.project(exact_sol(t))
+            errorL2 = fd.errornorm(exact_sol(t), u0)
+            errorH1 = fd.errornorm(exact_sol(t), u0, 'H1')
+
+            u_out.project(u0)
+            err_out.project(u0 - exact)
+
+            if step % steps_to_save == 0 and (not save_name is None):
+                outfile.write(u_out, err_out, time=t)
+                print("Output saved")
+                file.write(f"Time:{t:.3} \tL2 error:{errorL2:.6} \tH1 error:{errorH1:.6}\n")
+
+        t += dt
+        step += 1
+        
+    file.close()
+
+
+
+
+
+def get_dt_explicit(mesh, alpha: float):
+    DG0 = fd.FunctionSpace(mesh, "DG", 0)
+    hsize = fd.Function(DG0)
+    hsize.interpolate(fd.MinCellEdgeLength(mesh))
+    delta_x = np.min(hsize.dat.data_ro)
+    return float(delta_x**2 / (16 * alpha))
+
+
+
+
+
+if __name__ == "__main__":
+
+    n = 32
+    mesh = fd.RectangleMesh(nx=n, ny=n, Lx=np.pi, Ly=np.pi)
+    Vh = fd.FunctionSpace(mesh, 'CG', degree=1)
+    x = fd.SpatialCoordinate(mesh)
+
+    alpha = fd.Constant(1.0)
+    ic = fd.sin(x[0]) * fd.sin(x[1])
+    source = lambda t: fd.exp(-t) * fd.sin(x[0]) * fd.sin(x[1])
+    dbcs = [fd.DirichletBC(Vh, fd.Constant(0.0), sub_domain="on_boundary")]
+
+
+    T = (0.0, 0.2)
+    dt = get_dt_explicit(mesh, alpha)
+
+    print(dt)
+
+    exact_sol = lambda t: fd.exp(-t) * fd.sin(x[0]) * fd.sin(x[1])
+
+    # solve_heat_theta_method(
+    #     mesh, 
+    #     Vh, 
+    #     0.0, 
+    #     dt, 
+    #     T, 
+    #     alpha, 
+    #     source, 
+    #     ic, 
+    #     dbcs, 
+    #     save_name="heat_IE",
+    #     steps_to_save=5,
+    #     exact_sol=exact_sol
+    # )
+
+    solve_heat_heun(
+        mesh,
+        Vh,
+        dt,
+        T,
+        alpha,
+        source,
+        ic,
+        dbcs,
+        save_name="heat_heun",
+        steps_to_save=5,
+        exact_sol=exact_sol
+    )
