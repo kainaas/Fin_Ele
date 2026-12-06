@@ -109,8 +109,9 @@ def solve_heat_theta_method(
 
     step = 1
     file: TextIOWrapper
-    if not exact_sol is None:
-        file = open(save_name + ".txt", 'w')
+    if not exact_sol is None and not save_name is None:
+        file = open(save_name + ".csv", 'w')
+        file.write("Time,L2Error,H1Error\n")
     while(t <= Tf):
         f__.interpolate(f(t))
         fd.solve(a == L, uh, bcs=dbc,solver_parameters={"ksp_type": "preonly", "pc_type": "lu"})
@@ -134,12 +135,13 @@ def solve_heat_theta_method(
             if step % steps_to_save == 0 and (not save_name is None):
                 outfile.write(u_out, err_out, time=t)
                 print("Output saved")
-                file.write(f"Time:{t:.3} \tL2 error:{errorL2:.6} \tH1 error:{errorH1:.6}\n")
+                file.write(f"{t:.3},{errorL2:.6},{errorH1:.6}\n")
 
-        t += dt
         step += 1
+        t = Ti[0] + step * dt
         
-    file.close()
+    if not exact_sol is None: 
+        file.close()
 
 
 
@@ -254,8 +256,9 @@ def solve_heat_heun(
 
     step = 1
     file: TextIOWrapper
-    if not exact_sol is None:
-        file = open(save_name + ".txt", 'w')
+    if not exact_sol is None and not save_name is None:
+        file = open(save_name + ".csv", 'w')
+        file.write("Time,L2Error,H1Error\n")
     while(t <= Tf):
         solv1.solve()
         u1.assign(u0 + dt * K1)
@@ -282,12 +285,13 @@ def solve_heat_heun(
             if step % steps_to_save == 0 and (not save_name is None):
                 outfile.write(u_out, err_out, time=t)
                 print("Output saved")
-                file.write(f"Time:{t:.3} \tL2 error:{errorL2:.6} \tH1 error:{errorH1:.6}\n")
+                file.write(f"{t:.3},{errorL2:.6},{errorH1:.6}\n")
 
-        t += dt
         step += 1
-        
-    file.close()
+        t = Ti[0] + step * dt
+    
+    if not exact_sol is None:
+        file.close()
 
 
 
@@ -299,56 +303,3 @@ def get_dt_explicit(mesh, alpha: float):
     hsize.interpolate(fd.MinCellEdgeLength(mesh))
     delta_x = np.min(hsize.dat.data_ro)
     return float(delta_x**2 / (16 * alpha))
-
-
-
-
-
-if __name__ == "__main__":
-
-    n = 32
-    mesh = fd.RectangleMesh(nx=n, ny=n, Lx=np.pi, Ly=np.pi)
-    Vh = fd.FunctionSpace(mesh, 'CG', degree=1)
-    x = fd.SpatialCoordinate(mesh)
-
-    alpha = fd.Constant(1.0)
-    ic = fd.sin(x[0]) * fd.sin(x[1])
-    source = lambda t: fd.exp(-t) * fd.sin(x[0]) * fd.sin(x[1])
-    dbcs = [fd.DirichletBC(Vh, fd.Constant(0.0), sub_domain="on_boundary")]
-
-
-    T = (0.0, 0.2)
-    dt = get_dt_explicit(mesh, alpha)
-
-    print(dt)
-
-    exact_sol = lambda t: fd.exp(-t) * fd.sin(x[0]) * fd.sin(x[1])
-
-    # solve_heat_theta_method(
-    #     mesh, 
-    #     Vh, 
-    #     0.0, 
-    #     dt, 
-    #     T, 
-    #     alpha, 
-    #     source, 
-    #     ic, 
-    #     dbcs, 
-    #     save_name="heat_IE",
-    #     steps_to_save=5,
-    #     exact_sol=exact_sol
-    # )
-
-    solve_heat_heun(
-        mesh,
-        Vh,
-        dt,
-        T,
-        alpha,
-        source,
-        ic,
-        dbcs,
-        save_name="heat_heun",
-        steps_to_save=5,
-        exact_sol=exact_sol
-    )
