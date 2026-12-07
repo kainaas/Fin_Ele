@@ -30,7 +30,7 @@ if __name__ == "__main__":
             fd.sin((2*k + 1) * np.pi * x[1])
             * fd.exp(-(2*k + 1)**2 * np.pi**2 * t_exact)
             / (2*k + 1)
-            for k in range(30)
+            for k in range(50)
         ),
         fd.Constant(0.0)
     )

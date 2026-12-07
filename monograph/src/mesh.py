@@ -3,13 +3,23 @@ import numpy as np
 import gmsh
 import firedrake as fd
 
+
+'''
+Tag	Nome	        Região
+1	Volume	        Interior do tubo
+2	Lateral	        Superfície lateral
+3	Section_Start	Seção transversal inicial
+4	Section_End	    Seção transversal final
+'''
+
+
 # Parâmetros
 A = 0.01          # escala
 W = 10.0          # frequência
 T0, T1 = -10.0, 10.0
 N_PTS = 2000      # pontos da spline
-R_TUBE = 0.002    # raio do tubo
-H = 0.0008        # tamanho dos elementos
+R_TUBE = 0.0005    # raio do tubo
+H = 0.0004        # tamanho dos elementos
 
 # Tolerâncias
 TOL = 1e-5
