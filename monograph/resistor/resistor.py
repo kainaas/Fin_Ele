@@ -21,7 +21,6 @@ V = A * L #Volume
 
 # Propriedades da rede elétrica
 U_RMS = 127.0 #Volts
-psi = 60.0 #Hz
 R = rhoe * L / A #Resistência Ohms
 
 
@@ -30,7 +29,7 @@ dt = 0.02
 theta = 1.0
 save_name = "test"
 T0 = 0.0
-Tf = 5.0
+Tf = 10.0
 steps_to_save = 1
 
 # Valores das condições de contorno e iniciais
@@ -94,6 +93,7 @@ dbcs = [
 ]
 
 
+# Formas bilinear e linear
 a = (
     fd.Constant(1.0 / dt) * fd.inner(u, v) * fd.dx + 
     fd.Constant(alpha) * theta * fd.inner(fd.grad(v), fd.grad(u)) * fd.dx +
@@ -114,6 +114,7 @@ params = {"ksp_type": "preonly", "pc_type": "lu"}
 solv = fd.LinearVariationalSolver(prob, solver_parameters=params)
 
 
+# Loop principal
 step = 1
 t = T0 + dt
 
