@@ -27,9 +27,9 @@ R = rhoe * L / A #Resistência Ohms
 #Parâmetros da simulação
 dt = 0.02
 theta = 1.0
-save_name = "test"
+save_name = "neumann_bc"
 T0 = 0.0
-Tf = 10.0
+Tf = 20.0
 steps_to_save = 1
 
 # Valores das condições de contorno e iniciais
@@ -109,7 +109,7 @@ l = (
 
 
 # Definindo o problema
-prob = fd.LinearVariationalProblem(a, l, uh, dbcs)
+prob = fd.LinearVariationalProblem(a, l, uh)
 params = {"ksp_type": "preonly", "pc_type": "lu"}
 solv = fd.LinearVariationalSolver(prob, solver_parameters=params)
 
@@ -118,6 +118,21 @@ solv = fd.LinearVariationalSolver(prob, solver_parameters=params)
 step = 1
 t = T0 + dt
 
+# Benchmark varibles
+n = fd.FacetNormal(mesh)
+q = - kappa * fd.inner(fd.grad(u_), n) * fd.ds
+u_mean = fd.Constant(1.0 / V) * u_ * fd.dx
+balance = 0.0
+
+q_out = fd.assemble(q)
+q_in = float(f(T0) * V * rho * cp)
+balance += q_in - q_out
+mean = fd.assemble(u_mean)
+
+file = open(save_name + ".csv", 'w')
+file.write("time,u_mean,q_in,q_out,balance\n")
+file.write(f"0.0,{mean:.6f},{q_in:.6f},{q_out:.6f},{balance:.6f}\n")
+
 while t <= Tf:
     f_now.assign(f(t))
     h_now.assign(h(t))
@@ -125,11 +140,19 @@ while t <= Tf:
     u_.assign(uh)
     f_last.assign(f_now)
     h_last.assign(h_now)
-
     print(f"Time {t}, step done")
+
+    q_out = fd.assemble(q)
+    q_in = float(f(t) * V * rho * cp)
+    balance += q_in - q_out
+    mean = fd.assemble(u_mean)
+    file.write(f"{t:.6},{mean:.6f},{q_in:.6f},{q_out:.6f},{balance:.6f}\n")
+    print(f"u_mean: {mean:.6f} \t q_in: {q_in:.6f} \t q_out: {q_out:.6f} \t balance: {balance:.6f}")
     if step % steps_to_save == 0:
         u_out.project(uh)
         outfile.write(u_out, time=t)
         print("Output saved")
     step += 1
     t = T0 + step * dt
+
+file.close()

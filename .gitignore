@@ -1,5 +1,6 @@
 ##Standard directories of repository
 Solutions/
+Poster_WRACMI/
 *notes*
 __pycache__/
 .pytest_cache/

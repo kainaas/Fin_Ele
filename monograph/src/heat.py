@@ -3,6 +3,13 @@ import firedrake as fd
 from firedrake.output import VTKFile
 from io import TextIOWrapper
 
+def _resolve_dbcs(dbc, t: float) -> list:
+    if callable(dbc):
+        bcs = dbc(t)
+        return list(bcs) if isinstance(bcs, (list, tuple)) else [bcs]
+    return [bc(t) if callable(bc) else bc for bc in dbc]
+
+
 def solve_heat_theta_method(
     mesh, 
     Vh, 
@@ -39,8 +46,8 @@ def solve_heat_theta_method(
         The source term of the PDE
     ic: UFL expression
         Initial condition of the IVP
-    dbc: list
-        list of fd.DirichletBC
+    dbc: list | callable
+        list of fd.DirichletBC (or callables/callable(t) returning fd.DirichletBCs)
     nbc: dict
         Dictionary with keys being where this bc is and value its UFL expression
     save_name: str|None
@@ -114,7 +121,8 @@ def solve_heat_theta_method(
         file.write("Time,L2Error,H1Error\n")
     while(t <= Tf):
         f__.interpolate(f(t))
-        fd.solve(a == L, uh, bcs=dbc,solver_parameters={"ksp_type": "preonly", "pc_type": "lu"})
+        bcs_t = _resolve_dbcs(dbc, t)
+        fd.solve(a == L, uh, bcs=bcs_t, solver_parameters={"ksp_type": "preonly", "pc_type": "lu"})
         u_.assign(uh)
         f_.assign(f__)
         print(f"Time {t}, step done")
@@ -130,7 +138,7 @@ def solve_heat_theta_method(
             errorH1 = fd.errornorm(exact_sol(t), uh, 'H1')
 
             u_out.project(uh)
-            err_out.project(uh - exact)
+            err_out.interpolate(uh - exact)
 
             if step % steps_to_save == 0 and (not save_name is None):
                 outfile.write(u_out, err_out, time=t)
@@ -183,8 +191,8 @@ def solve_heat_heun(
         The source term of the PDE
     ic: UFL expression
         Initial condition of the IVP
-    dbc: list
-        list of fd.DirichletBC
+    dbc: list | callable
+        list of fd.DirichletBC (or callables/callable(t) returning fd.DirichletBCs)
     nbc: dict
         Dictionary with keys being where this bc is and value its UFL expression
     save_name: str|None
@@ -262,11 +270,16 @@ def solve_heat_heun(
     while(t <= Tf):
         solv1.solve()
         u1.assign(u0 + dt * K1)
+        bcs_next = _resolve_dbcs(dbc, t + dt)
+        for bc in bcs_next:
+            bc.apply(u1)
         
         f_proj.interpolate(f(t + dt))
         solv2.solve()
         
         u0.interpolate(u0 + fd.Constant(dt / 2.0) * (K1 + K2))
+        for bc in bcs_next:
+            bc.apply(u0)
         print(f"Time {t}, step done")
 
         if step % steps_to_save == 0 and exact_sol is None and (not save_name is None):
@@ -280,7 +293,7 @@ def solve_heat_heun(
             errorH1 = fd.errornorm(exact_sol(t), u0, 'H1')
 
             u_out.project(u0)
-            err_out.project(u0 - exact)
+            err_out.interpolate(u0 - exact)
 
             if step % steps_to_save == 0 and (not save_name is None):
                 outfile.write(u_out, err_out, time=t)
