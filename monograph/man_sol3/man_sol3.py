@@ -41,7 +41,7 @@ if __name__ == "__main__":
         t_exact.assign(t)
         return expression
     T = (0.0, 2.0)
-    dtlst = [0.025, 0.0125, 0.00625, 0.003125]
+    dtlst = [0.05, 0.025, 0.0125, 0.00625]
 
     for dt in dtlst:
 
