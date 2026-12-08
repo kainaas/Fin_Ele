@@ -316,3 +316,35 @@ def get_dt_explicit(mesh, alpha: float):
     hsize.interpolate(fd.MinCellEdgeLength(mesh))
     delta_x = np.min(hsize.dat.data_ro)
     return float(delta_x**2 / (16 * alpha))
+
+
+if __name__ == "__main__":
+    n = 32
+    mesh = fd.RectangleMesh(nx=n, ny=n, Lx=np.pi, Ly=np.pi)
+
+    Vh = fd.FunctionSpace(mesh, 'CG', degree=1)
+    x = fd.SpatialCoordinate(mesh)
+
+    alpha = fd.Constant(1.0)
+    ic = fd.Constant(1.0)
+    source = lambda t: fd.Constant(0.0)
+    dbcs = [fd.DirichletBC(Vh, fd.Constant(0.0), sub_domain="on_boundary")]
+    T = (0.0, 10.0)
+
+    dtlst = [0.5]
+
+    for dt in dtlst:
+
+        solve_heat_theta_method(
+            mesh,
+            Vh,
+            0.5,
+            dt,
+            T,
+            alpha,
+            source,
+            ic,
+            dbcs,
+            save_name=f"Test/CN_dt={dt}",
+            steps_to_save=1,
+        )

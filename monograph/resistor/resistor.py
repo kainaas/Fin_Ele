@@ -12,11 +12,14 @@ rhoe = 1.08e-6 #Resistividade Ohm*m
 
 alpha = kappa / (cp * rho)
 
+mesh = fd.Mesh("../meshes/helix.msh")
+Vh = fd.FunctionSpace(mesh, 'CG', degree=1)
+
 # Propriedades geométricas do segmento helicoidal
 L = 20.0 * np.sqrt(1.0e-4 + 1.0e-2) #Comprimento do segmento
 r = 0.0005 #Raio
 A = np.pi * r**2 #Área da seção transversal
-V = A * L #Volume
+V = fd.assemble(fd.Constant(1.0) * fd.dx(mesh)) #Volume discreto da malha
 
 
 # Propriedades da rede elétrica
@@ -54,10 +57,6 @@ def h(t):
         return cfc
     else:
         return fd.Constant(50.0)
-
-
-mesh = fd.Mesh("../meshes/helix.msh")
-Vh = fd.FunctionSpace(mesh, 'CG', degree=1)
 
 #Defining space to plot the results
 V_out = fd.FunctionSpace(mesh, 'CG', 1)
