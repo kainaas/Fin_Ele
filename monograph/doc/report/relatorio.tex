@@ -1,0 +1,524 @@
+% =====================================================================
+% Relatório: Equação do calor por elementos finitos
+% Compilar a partir desta pasta: latexmk -pdf relatorio.tex
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{array}
+\usepackage[brazilian]{cleveref}
+
+\sisetup{output-decimal-marker={,}, group-separator={\,}}
+\hypersetup{colorlinks, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+
+% ----- macros -----
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\pd}[2]{\frac{\partial #1}{\partial #2}}
+\newcommand{\GD}{\Gamma_D}
+\newcommand{\GN}{\Gamma_N}
+\newcommand{\GR}{\Gamma_R}
+\newcommand{\M}{\mathbf{M}}
+\newcommand{\A}{\mathbf{A}}
+\newcommand{\F}{\mathbf{F}}
+\newcommand{\cc}{\mathbf{c}}
+\newcommand{\umean}{u_{\mathrm{mean}}}
+\newcommand{\Qin}{Q_{\mathrm{in}}}
+\newcommand{\Qout}{Q_{\mathrm{out}}}
+
+\newtheorem{proposicao}{Proposição}
+
+\title{Equação do Calor por Elementos Finitos:\\
+Estabilidade, Convergência e Aplicação a um Resistor Helicoidal\\[4pt]
+\large Relatório Técnico}
+\author{Gabriel Inumaru \and Kainã Alves Tureso\\[2pt]
+\small ICMC -- Universidade de São Paulo}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Este trabalho apresenta a formulação, implementação e validação numérica da equação do calor transiente utilizando o Método dos Elementos Finitos (MEF) com elementos $\mathbb{P}_1$ no espaço e os métodos $\theta$ e de Heun (Runge--Kutta de 2ª ordem) no tempo. Analisamos a boa postura do problema variacional e dos esquemas discretos, a estabilidade absoluta de métodos explícitos e implícitos e o fenômeno de rigidez (\emph{stiffness}) decorrente da semidiscretização espacial. A verificação do código é realizada por meio de três soluções manufaturadas, isolando respectivamente a convergência temporal, a convergência espacial e as oscilações espúrias de Crank--Nicolson em problemas \emph{stiff}. Por fim, o modelo validado é aplicado à simulação térmica tridimensional de um resistor helicoidal de níquel-cromo aquecido por efeito Joule e resfriado por convecção segundo a lei de resfriamento de Newton, comparando condições de contorno de Dirichlet e Neumann nas extremidades do fio.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introdução}\label{sec:intro}
+% =====================================================================
+Resistores de fio metálico são dispositivos clássicos nos quais a condução térmica ocorre simultaneamente com geração interna de calor: a passagem de corrente elétrica dissipa potência por efeito Joule em todo o volume do condutor, enquanto o calor é transferido para o meio externo por convecção através de sua superfície. Quando o fio é enrolado em geometria helicoidal, o domínio torna-se tridimensional e fortemente esbelto, com raio da seção transversal da ordem de décimos de milímetro e comprimento da ordem de metros.
+
+Essa disparidade de escalas geométricas reflete-se diretamente no problema numérico. Ao discretizar a equação parabólica no espaço pelo Método dos Elementos Finitos, o sistema de equações diferenciais ordinárias (EDOs) resultante apresenta autovalores distribuídos por várias ordens de grandeza, caracterizando um problema rígido (\emph{stiff}). Nessas condições, integradores explícitos sofrem restrições severas no passo de tempo, enquanto métodos implícitos exigem análise cuidadosa de estabilidade (como a distinção entre A-estabilidade e L-estabilidade).
+
+Toda a implementação foi desenvolvida em Python utilizando a biblioteca Firedrake~\cite{firedrake} para montagem e resolução das formas variacionais, e o gerador de malhas Gmsh~\cite{gmsh} para a construção da geometria helicoidal tridimensional.
+
+% =====================================================================
+\section{Objetivos}\label{sec:objetivos}
+% =====================================================================
+Os objetivos principais deste trabalho são:
+\begin{enumerate}
+  \item Formular o problema de valor inicial e de contorno da equação do calor com condições de Dirichlet, Neumann e Robin na forma variacional e verificar sua boa postura.
+  \item Implementar a semidiscretização espacial por elementos finitos $\mathbb{P}_1$ e a integração temporal pelo método~$\theta$ (Euler explícito, Crank--Nicolson e Euler implícito) e pelo método de Heun (RK2).
+  \item Analisar a estabilidade dos esquemas temporais e o comportamento de rigidez (\emph{stiffness}) do sistema semidiscreto.
+  \item Validar a implementação por meio de soluções manufaturadas, quantificando as taxas de convergência temporal e espacial e evidenciando a falha de Crank--Nicolson frente a dados iniciais descontínuos.
+  \item Aplicar o código validado à simulação do aquecimento por efeito Joule e resfriamento convectivo de um resistor helicoidal de níquel-cromo, comparando diferentes condições de contorno nas extremidades e analisando o balanço térmico do sistema.
+\end{enumerate}
+
+% =====================================================================
+\section{Revisão bibliográfica}\label{sec:revisao}
+% =====================================================================
+
+\subsection{Equação do calor}\label{sec:eq-calor}
+Seja $\Omega \subset \mathbb{R}^d$ ($d \in \{2,3\}$) um domínio limitado com fronteira suficientemente regular $\partial\Omega = \GD \cup \GN \cup \GR$ (partes disjuntas) e intervalo de tempo $I = (0, T]$. A distribuição de temperatura $u(\mathbf{x}, t)$ é governada pela equação do calor~\cite{incropera,johnson}:
+\begin{equation}\label{eq:forte}
+\left\{\begin{array}{rcll}
+  \pd{u}{t} &=& \nabla\cdot(\alpha\nabla u) + f, & \text{em } \Omega \times I,\\[4pt]
+  u &=& g, & \text{em } \GD \times I,\\[4pt]
+  \alpha\nabla u \cdot \mathbf{n} &=& \mathcal{F}, & \text{em } \GN \times I,\\[4pt]
+  \mathbf{q}\cdot\mathbf{n} &=& h_c(u - u_\infty), & \text{em } \GR \times I,\\[4pt]
+  u(\mathbf{x}, 0) &=& u_0(\mathbf{x}), & \text{em } \Omega,
+\end{array}\right.
+\end{equation}
+onde $\alpha = \frac{k}{\rho c_p} > 0$ é a difusividade térmica, $k$ é a condutividade térmica, $\rho c_p$ é a capacidade térmica volumétrica, $\mathbf{q} = -k\nabla u$ é o fluxo de calor dado pela lei de Fourier, $h_c \ge 0$ é o coeficiente de transferência de calor por convecção (lei de resfriamento de Newton~\cite{incropera}), $u_\infty$ é a temperatura ambiente, $\mathbf{n}$ é o vetor normal unitário exterior a $\partial\Omega$ e $f : \Omega \times I \to \mathbb{R}$ representa o termo fonte já normalizado por $\rho c_p$.
+
+Dividindo a condição de Robin $\mathbf{q}\cdot\mathbf{n} = -k\nabla u\cdot\mathbf{n} = h_c(u - u_\infty)$ por $\rho c_p$, obtém-se
+\[
+  \alpha \nabla u \cdot \mathbf{n} = -\beta(u - u_\infty), \qquad \beta := \frac{h_c}{\rho c_p} \ge 0,
+\]
+expressando fisicamente que o calor deixa o domínio através de $\GR$ sempre que $u > u_\infty$.
+
+\subsection{Formulação variacional}\label{sec:form-var}
+Para obter a formulação fraca do problema~\eqref{eq:forte}, definimos os espaços funcionais associados à condição de Dirichlet (condição essencial):
+\[
+  V_{Dg} = \{u \in H^1(\Omega) : u|_{\GD} = g\}, \qquad
+  V_{D0} = \{v \in H^1(\Omega) : v|_{\GD} = 0\}.
+\]
+Multiplicando a equação diferencial $\pd{u}{t} - \nabla\cdot(\alpha\nabla u) = f$ por uma função teste $v \in V_{D0}$ e integrando sobre $\Omega$, temos:
+\[
+  \int_\Omega v\,\pd{u}{t}\dd x - \int_\Omega v\,\nabla\cdot(\alpha\nabla u)\dd x = \int_\Omega f v \dd x.
+\]
+Utilizando a identidade vetorial $\nabla\cdot(v\alpha\nabla u) = \alpha\nabla v\cdot\nabla u + v\nabla\cdot(\alpha\nabla u)$ e aplicando o teorema da divergência (fórmula de Green), resulta:
+\[
+  -\int_\Omega v\,\nabla\cdot(\alpha\nabla u)\dd x
+  = \int_\Omega \alpha\nabla v\cdot\nabla u \dd x - \int_{\partial\Omega} v\alpha\nabla u\cdot\mathbf{n}\dd s.
+\]
+Decompondo a integral de fronteira sobre $\partial\Omega = \GD \cup \GN \cup \GR$:
+\[
+  \int_{\partial\Omega} v\alpha\nabla u\cdot\mathbf{n}\dd s
+  = \underbrace{\int_{\GD} v\alpha\nabla u\cdot\mathbf{n}\dd s}_{=\,0,\ \text{pois } v|_{\GD}=0}
+  + \int_{\GN} v\mathcal{F}\dd s
+  - \int_{\GR} v\,\beta(u - u_\infty)\dd s.
+\]
+Reunindo os termos que dependem de $u$ no lado esquerdo e os dados conhecidos no lado direito, obtemos o problema variacional~\cite{johnson}: para cada $t \in I$, encontrar $u(t) \in V_{Dg}$ tal que
+\begin{equation}\label{eq:variacional}
+\left\{\begin{array}{rcll}
+  \Big\langle v, \pd{u}{t}\Big\rangle + a(u, v) &=& \ell(v), & \forall v \in V_{D0},\\[4pt]
+  \langle u(0), v \rangle &=& \langle u_0, v \rangle, & \forall v \in V_{D0},
+\end{array}\right.
+\end{equation}
+onde $\langle \cdot, \cdot \rangle$ denota o produto interno em $L^2(\Omega)$, a forma bilinear $a(\cdot,\cdot)$ e o funcional linear $\ell(\cdot)$ são dados por:
+\[
+  a(u, v) = \int_\Omega \alpha \nabla u \cdot \nabla v \dd x + \int_{\GR} \beta u v \dd s,
+  \qquad
+  \ell(v) = \int_\Omega f v \dd x + \int_{\GN} \mathcal{F} v \dd s + \int_{\GR} \beta u_\infty v \dd s.
+\]
+
+\subsubsection{Boa postura}\label{sec:boa-postura-var}
+A boa postura da formulação variacional~\eqref{eq:variacional} apoia-se nas propriedades de continuidade e coercividade de $a(\cdot,\cdot)$ no espaço $V_{D0}$~\cite{johnson}:
+\begin{itemize}
+  \item \textbf{Continuidade de $a$:} Pela desigualdade de Cauchy--Schwarz e pelo teorema do traço em $H^1(\Omega)$ ($\|v\|_{L^2(\GR)} \le C_{\mathrm{tr}}\|v\|_{H^1(\Omega)}$), existe $M_a > 0$ tal que
+  \[
+    |a(u, v)| \le \alpha_{\max}\|\nabla u\|_{L^2}\|\nabla v\|_{L^2} + \beta_{\max}\|u\|_{L^2(\GR)}\|v\|_{L^2(\GR)} \le M_a \|u\|_{H^1(\Omega)}\|v\|_{H^1(\Omega)}.
+  \]
+  \item \textbf{Coercividade de $a$:} Para todo $v \in V_{D0}$,
+  \[
+    a(v, v) = \int_\Omega \alpha |\nabla v|^2 \dd x + \int_{\GR} \beta v^2 \dd s \ge \alpha_{\min}\|\nabla v\|_{L^2(\Omega)}^2 + \beta_{\min}\|v\|_{L^2(\GR)}^2.
+  \]
+  Sempre que $|\GD| > 0$ (pela desigualdade de Poincaré--Friedrichs) ou $|\GR| > 0$ com $\beta_{\min} > 0$ (pela desigualdade de Friedrichs generalizada), existe uma constante $\gamma > 0$ tal que $a(v, v) \ge \gamma \|v\|_{H^1(\Omega)}^2$.
+  \item \textbf{Continuidade de $\ell$:} Assumindo $f(t) \in L^2(\Omega)$, $\mathcal{F}(t) \in L^2(\GN)$ e $u_\infty \in L^2(\GR)$, a desigualdade de Cauchy--Schwarz e o teorema do traço garantem $\ell(t) \in V_{D0}^*$.
+\end{itemize}
+Nessas hipóteses (e tomando $u_0 \in L^2(\Omega)$, com levantamento adequado quando $g \ne 0$), o teorema de existência e unicidade para problemas parabólicos lineares~\cite{johnson} assegura que existe uma única solução fraca $u \in L^2(0,T; H^1(\Omega))$ com $\pd{u}{t} \in L^2(0,T; V_{D0}^*)$, dependente continuamente dos dados.
+
+\subsection{Estabilidade de métodos para PVI}\label{sec:estabilidade-pvi}
+Considere o problema de valor inicial (PVI) linear autônomo $\dot{\mathbf{c}}(t) = \mathbf{J}\mathbf{c}(t)$ obtido após semidiscretização espacial, onde $\mathbf{J} = -\M^{-1}\A$. Diagonalizando o sistema pelos autovetores de $\mathbf{J}$, cada modo escalar satisfaz a equação teste de Dahlquist~\cite{leveque}:
+\[
+  y'(t) = \lambda y(t), \qquad y(0) = y_0, \qquad \lambda \in \mathbb{C},\ \operatorname{Re}(\lambda) \le 0.
+\]
+Ao aplicar um método de passo único com passo $\Delta t > 0$, a evolução discreta assume a forma $y^{n+1} = R(z)\,y^n$, com $z = \lambda\Delta t$, em que $R(z)$ é a função de estabilidade (ou fator de amplificação) do método~\cite{leveque}:
+\begin{itemize}
+  \item \textbf{Região de estabilidade absoluta:} é o conjunto $\mathcal{S} = \{z \in \mathbb{C} : |R(z)| \le 1\}$. Para métodos explícitos como Euler explícito ($R(z) = 1 + z$) e Heun ($R(z) = 1 + z + \frac{z^2}{2}$), a região $\mathcal{S}$ sobre o eixo real negativo é limitada ao intervalo $[-2, 0]$, impondo a restrição $|\lambda|\Delta t \le 2$.
+  \item \textbf{A-estabilidade:} um método é A-estável se $\{z \in \mathbb{C} : \operatorname{Re}(z) \le 0\} \subset \mathcal{S}$, ou seja, $|R(z)| \le 1$ para todo $\operatorname{Re}(z) \le 0$. O método~$\theta$ é A-estável para $\theta \ge \frac{1}{2}$, incluindo Crank--Nicolson ($\theta = \frac{1}{2}$) e Euler implícito ($\theta = 1$).
+  \item \textbf{L-estabilidade:} um método é L-estável se é A-estável e satisfaz $\lim_{|z|\to\infty,\ \operatorname{Re}(z)\le 0} R(z) = 0$~\cite{leveque}. Para o método~$\theta$,
+  \[
+    R_\theta(z) = \frac{1 + (1-\theta)z}{1 - \theta z}.
+  \]
+  Assim, Euler implícito ($\theta = 1$) tem $R_1(z) = \frac{1}{1-z} \to 0$ quando $z \to -\infty$, sendo L-estável. Já Crank--Nicolson ($\theta = \frac{1}{2}$) possui $R_{1/2}(z) = \frac{1 + z/2}{1 - z/2} \to -1$, sendo A-estável, porém \emph{não} L-estável.
+\end{itemize}
+
+\subsection{Problemas \textit{stiff}}\label{sec:stiff}
+Um sistema de EDOs $\dot{\mathbf{c}} = \mathbf{f}(\mathbf{c}, t)$ é dito rígido (\emph{stiff}) quando apresenta escalas temporais muito distintas simultaneamente — tipicamente, quando os autovalores do Jacobiano satisfazem $\operatorname{Re}(\lambda_i) < 0$ com razão de rigidez $\max_i |\operatorname{Re}(\lambda_i)| / \min_i |\operatorname{Re}(\lambda_i)| \gg 1$~\cite{leveque}.
+
+Na equação do calor discretizada por elementos finitos $\mathbb{P}_1$ em malha quase uniforme de passo $h$, o menor autovalor de $\M^{-1}\A$ é da ordem do primeiro autovalor do operador contínuo (independente de $h$), enquanto o maior cresce como $\lambda_{\max} = \mathcal{O}(\alpha h^{-2})$. Os modos associados a $\lambda_{\max}$ decaem em tempos $\mathcal{O}(h^2/\alpha)$ e não influenciam a solução após os primeiros instantes; contudo, em métodos explícitos eles limitam o passo crítico a $\Delta t_c = 2/\lambda_{\max} = \mathcal{O}(h^2/\alpha)$. Em malhas finas, esse limite torna a integração explícita proibitiva. Por outro lado, métodos apenas A-estáveis e não L-estáveis, como Crank--Nicolson, não amortecem esses modos rígidos quando $\lambda_{\max}\Delta t \gg 1$, produzindo oscilações espúrias de sinal alternado sempre que dados iniciais ou fontes apresentam descontinuidades~\cite{leveque}.
+
+% =====================================================================
+\section{Métodos}\label{sec:metodos}
+% =====================================================================
+
+\subsection{Semidiscretização espacial}\label{sec:semidisc}
+Seja $\mathcal{T}_h$ uma triangulação conforme de $\Omega$. Definimos os subespaços de elementos finitos lineares contínuos ($\mathbb{P}_1$):
+\[
+  V_{h0}^1 = \{v \in V_{D0} : v|_K \in \mathbb{P}_1(K),\ \forall K \in \mathcal{T}_h\}, \qquad
+  V_{hg}^1 = \{u \in V_{Dg} : u|_K \in \mathbb{P}_1(K),\ \forall K \in \mathcal{T}_h\}.
+\]
+O problema semidiscreto consiste em encontrar $u_h(t) \in V_{hg}^1$ tal que~\cite{johnson}:
+\begin{equation}\label{eq:semidiscreto}
+\left\{\begin{array}{rcll}
+  \langle v_h, \dot{u}_h(t)\rangle + a(u_h(t), v_h) &=& \ell(v_h), & \forall v_h \in V_{h0}^1,\\[4pt]
+  \langle u_h(0), v_h \rangle &=& \langle u_0, v_h \rangle, & \forall v_h \in V_{h0}^1.
+\end{array}\right.
+\end{equation}
+Sejam $\{\varphi_1, \dots, \varphi_n\}$ as funções de base nodais de $V_{h0}^1$ (com eventual levantamento para $\GD$). Expandindo $u_h(t) = \sum_{i=1}^n c_i(t)\varphi_i$, de modo que $\dot{u}_h(t) = \sum_{i=1}^n \dot{c}_i(t)\varphi_i$, e tomando $v_h = \varphi_j$ para $j = 1, \dots, n$, obtemos:
+\[
+  \sum_{i=1}^n \dot{c}_i(t)\langle \varphi_i, \varphi_j \rangle + \sum_{i=1}^n c_i(t)\,a(\varphi_i, \varphi_j)
+  = \langle f, \varphi_j \rangle + \int_{\GN} \mathcal{F}\varphi_j \dd s + \int_{\GR}\beta u_\infty \varphi_j \dd s.
+\]
+Na forma matricial, resulta o sistema de EDOs~\cite{johnson}:
+\begin{equation}\label{eq:matricial}
+  \M\,\dot{\cc}(t) + \A\,\cc(t) = \F(t), \qquad \M\,\cc(0) = \mathbf{U}_0,
+\end{equation}
+em que $M_{ji} = \langle \varphi_i, \varphi_j \rangle$ é a matriz de massa, $A_{ji} = a(\varphi_i, \varphi_j)$ é a matriz de rigidez (acrescida da contribuição de Robin em $\GR$), $F_j(t) = \ell(\varphi_j)$ e $(U_0)_j = \langle u_0, \varphi_j \rangle$. Isolando $\dot{\cc}(t)$, obtemos $\dot{\cc}(t) = \M^{-1}(\F(t) - \A\cc(t)) = \mathbf{f}(\cc(t), t)$, forma adequada para esquemas de Runge--Kutta.
+
+\subsection{Discretização temporal}\label{sec:disc-temp}
+
+\subsubsection{Método \texorpdfstring{$\theta$}{theta}}\label{sec:metodo-theta}
+No método~$\theta$, centramos a discretização temporal no instante intermediário $t_{n+\theta} = t_n + \theta\Delta t$, com $\theta \in [0, 1]$, utilizando as aproximações:
+\[
+  u_h^{n+\theta} \approx \theta u_h^{n+1} + (1 - \theta)u_h^n, \qquad
+  \pd{u_h}{t}(t_{n+\theta}) \approx \frac{u_h^{n+1} - u_h^n}{\Delta t}, \qquad
+  f(t_{n+\theta}) \approx \theta f(t_{n+1}) + (1 - \theta)f(t_n).
+\]
+Substituindo na formulação semidiscreta~\eqref{eq:semidiscreto}, busca-se $u_h^{n+1} \in V_{hg}^1$ (com $g$ avaliada em $t_{n+1}$) tal que, para todo $v \in V_{h0}^1$:
+\[
+  \Big\langle v, \frac{u_h^{n+1} - u_h^n}{\Delta t}\Big\rangle + a\big(\theta u_h^{n+1} + (1 - \theta)u_h^n,\, v\big) = \ell_\theta(v).
+\]
+Reorganizando as incógnitas no lado esquerdo e os termos conhecidos no lado direito, obtemos o problema linear em cada passo de tempo:
+\begin{equation}\label{eq:theta-fraca}
+  \frac{1}{\Delta t}\langle v, u_h^{n+1}\rangle + \theta\,a(u_h^{n+1}, v)
+  = \ell_\theta(v) + \frac{1}{\Delta t}\langle v, u_h^n\rangle + (\theta - 1)\,a(u_h^n, v), \qquad \forall v \in V_{h0}^1.
+\end{equation}
+Para $\theta = 0$ tem-se Euler explícito (EE, ordem~1), para $\theta = \frac{1}{2}$ Crank--Nicolson (CN, ordem~2) e para $\theta = 1$ Euler implícito (EI, ordem~1). Quando $\beta(t)$ varia no tempo, usa-se $\bar{\beta} = \theta \beta(t_{n+1}) + (1-\theta)\beta(t_n)$ nos termos de fronteira $\GR$.
+
+\subsubsection{Método de Heun}\label{sec:metodo-heun}
+O método de Heun é um esquema Runge--Kutta explícito de dois estágios e ordem~2 dado por:
+\[
+  U^{n+1} = U^n + \frac{\Delta t}{2}(K_1 + K_2), \qquad
+  K_1 = \mathbf{f}(U^n, t_n), \qquad
+  K_2 = \mathbf{f}(U^n + \Delta t K_1,\, t_n + \Delta t).
+\]
+Seguindo a formulação variacional para métodos Runge--Kutta no Firedrake~\cite{firedrake_rk}, reescrevemos~\eqref{eq:semidiscreto} isolando a derivada temporal $\dot{u}_h(t)$:
+\[
+  \langle v_h, \dot{u}_h(t)\rangle = \ell(v_h)(t) - a(u_h(t), v_h), \qquad \forall v_h \in V_{h0}^1.
+\]
+Assim, os estágios $K_1, K_2 \in V_{h}^1$ são obtidos resolvendo sequencialmente dois problemas variacionais com a matriz de massa:
+\begin{align*}
+  \langle v, K_1 \rangle &= \ell(v)_n - a(u_h^n, v), \\
+  \langle v, K_2 \rangle &= \ell(v)_{n+1} - a(u_h^n + \Delta t K_1, v),
+\end{align*}
+atualizando em seguida $u_h^{n+1} = u_h^n + \frac{\Delta t}{2}(K_1 + K_2)$ e aplicando as condições de Dirichlet em $t_{n+1}$.
+
+\subsubsection{Boa postura dos métodos}\label{sec:boa-postura-met}
+Para o método~$\theta$ em~\eqref{eq:theta-fraca}, a forma bilinear associada ao sistema em cada passo é
+\[
+  \tilde{a}(w, v) = \frac{1}{\Delta t}\langle w, v\rangle + \theta\,a(w, v), \qquad w, v \in V_{h0}^1.
+\]
+Como $\langle \cdot, \cdot \rangle$ é o produto interno de $L^2(\Omega)$ (simétrico e positivo definido em $V_{h0}^1$) e $a(\cdot,\cdot)$ é simétrica, contínua e semidefinida positiva (positiva definida se $|\GD|>0$ ou $|\GR|>0$), para todo $\theta \in [0, 1]$ e $\Delta t > 0$ tem-se
+\[
+  \tilde{a}(v, v) \ge \frac{1}{\Delta t}\|v\|_{L^2(\Omega)}^2 + \theta \gamma \|v\|_{H^1(\Omega)}^2 \ge \tilde{\gamma}\|v\|_{H^1(\Omega)}^2,
+\]
+pois todas as normas são equivalentes no espaço de dimensão finita $V_{h0}^1$ (em particular, mesmo para $\theta = 0$, a matriz de massa $\M$ é simétrica positiva definida). Pelo lema de Lax--Milgram, existe uma única solução $u_h^{n+1} \in V_{hg}^1$ em cada passo de tempo~\cite{johnson}. Analogamente, cada estágio do método de Heun resolve um sistema com a forma bilinear $\langle w, v \rangle$, cuja matriz de massa $\M$ é simétrica positiva definida, garantindo existência e unicidade de $K_1$ e $K_2$ a cada passo.
+
+\subsection{Validação dos métodos}\label{sec:validacao}
+Para verificar a implementação em Firedrake, empregamos o Método das Soluções Manufaturadas com três casos complementares:
+
+\paragraph{1. Solução manufaturada 1 (convergência temporal e Dirichlet variável).}
+Em $\Omega = [0, 1]^2$, consideramos
+\[
+  u(x, y, t) = (100 + 10x - 5y)\,g(t), \qquad g(t) = \operatorname{sen}(2\pi t)\,e^{-t}.
+\]
+Como a dependência espacial é afim, $\nabla^2 u = 0$, e o termo fonte para $\alpha = 1$ é
+\[
+  f(x, y, t) = \pd{u}{t} - \nabla^2 u = (100 + 10x - 5y)\big(2\pi\cos(2\pi t) - \operatorname{sen}(2\pi t)\big)e^{-t},
+\]
+com condição de Dirichlet dependente do tempo $u = u_{\mathrm{ex}}$ em $\partial\Omega$. Como elementos $\mathbb{P}_1$ representam exatamente funções afins no espaço, o erro espacial é nulo (na precisão de máquina), isolando completamente o erro temporal. A simulação foi executada em malha $32\times 32$ até $T = 1$, variando $\Delta t \in \{0{,}05;\ 0{,}025;\ 0{,}0125;\ 0{,}00625;\ 0{,}003125\}$.
+
+\paragraph{2. Solução manufaturada 2 (convergência espacial).}
+Em $\Omega = [0, \pi]^2$, tomamos a solução suave não linear no espaço:
+\[
+  u(x, y, t) = e^{-t}\operatorname{sen}(x)\operatorname{sen}(y), \qquad u|_{\partial\Omega} = 0.
+\]
+Calculando as derivadas, tem-se $\pd{u}{t} = -u$ e
+\[
+  \nabla u = \begin{bmatrix} e^{-t}\cos x \operatorname{sen} y \\ e^{-t}\operatorname{sen} x \cos y \end{bmatrix}, \qquad
+  \nabla^2 u = -2e^{-t}\operatorname{sen}(x)\operatorname{sen}(y) = -2u,
+\]
+resultando no termo fonte $f = \pd{u}{t} - \nabla^2 u = u$. Para isolar o erro espacial, fixou-se $\Delta t = 0{,}0005$ até $T = 0{,}2$, refinando a malha com $n \in \{4, 8, 16, 32, 64\}$ ($h = \pi/n$).
+
+\paragraph{3. Solução manufaturada 3 (oscilações de Crank--Nicolson em problema \textit{stiff}).}
+Em $\Omega = [0, 1]^2$, consideramos a equação homogênea $\pd{u}{t} = \nabla^2 u$ com condição inicial descontínua nas bordas $u(x,y,0) = u_0(x,y) = 1$, condições de Neumann nulas nas laterais $\nabla u(0,y,t)\cdot\mathbf{n} = \nabla u(1,y,t)\cdot\mathbf{n} = 0$ e Dirichlet nulo nas extremidades $u(x,0,t) = u(x,1,t) = 0$. Aplicando separação de variáveis $u(x,y,t) = Z(x,y)T(t)$ e $Z(x,y) = X(x)Y(y)$, obtemos os problemas de autovalores:
+\[
+\left\{\begin{array}{l}
+  X''(x) = \mu X(x),\\
+  X'(0) = X'(1) = 0,
+\end{array}\right.
+\qquad
+\left\{\begin{array}{l}
+  Y''(y) = \sigma Y(y),\\
+  Y(0) = Y(1) = 0,
+\end{array}\right.
+\]
+cujos autovalores e autofunções são $\mu_n = -(n\pi)^2$, $X_n(x) = \cos(n\pi x)$ ($n \ge 0$) e $\sigma_m = -(m\pi)^2$, $Y_m(y) = \operatorname{sen}(m\pi y)$ ($m \ge 1$). A solução geral fica
+\[
+  u(x, y, t) = \sum_{n=0}^{\infty}\sum_{m=1}^{\infty} C_{m,n}\,e^{-\pi^2(n^2+m^2)t}\operatorname{sen}(m\pi y)\cos(n\pi x).
+\]
+Projetando $u_0(x,y) = 1$ pela ortogonalidade em $L^2(\Omega)$, obtém-se $C_{m,n} = 0$ para $n \ge 1$ e, para $n = 0$:
+\[
+  C_{m,0} = 2\int_0^1 \operatorname{sen}(m\pi y)\dd y = \frac{2\big(1 - (-1)^m\big)}{\pi m}
+  = \begin{cases} 0, & m\ \text{par},\\ \dfrac{4}{\pi m}, & m\ \text{ímpar}, \end{cases}
+\]
+resultando na solução exata:
+\[
+  u(x, y, t) = \frac{4}{\pi}\sum_{k=0}^{\infty}\frac{1}{2k+1}\operatorname{sen}\big((2k+1)\pi y\big)\,e^{-(2k+1)^2\pi^2 t}.
+\]
+A descontinuidade entre $u_0 = 1$ e $u = 0$ em $y = 0, 1$ excita fortemente os modos de alta frequência, servindo de teste para comparar a L-estabilidade de EI contra as oscilações de CN.
+
+\begin{figure}[ht]
+  \centering
+  \begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../man_sol1/convergencia_implicitos.png}
+    \caption{Convergência temporal (\texttt{man\_sol1}).}
+    \label{fig:conv-temp}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../man_sol2/convergencia_espacial_implicitos.png}
+    \caption{Convergência espacial (\texttt{man\_sol2}).}
+    \label{fig:conv-esp}
+  \end{subfigure}\\[6pt]
+  \begin{subfigure}[t]{0.52\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../man_sol3/convergencia_implicitos.png}
+    \caption{Comportamento de EI e CN no problema \textit{stiff} (\texttt{man\_sol3}).}
+    \label{fig:conv-stiff}
+  \end{subfigure}
+  \caption{Verificação dos métodos na norma $H^1$: (a) ordem~1 para EI e ordem~2 para CN no tempo; (b) ordem~1 no espaço ($\mathcal{O}(h)$) para $\mathbb{P}_1$; (c) degradação de CN frente a modos rígidos.}
+  \label{fig:verificacao}
+\end{figure}
+
+Conforme exibido na \cref{fig:verificacao}, os resultados confirmam a teoria: na \cref{fig:conv-temp}, EI apresenta inclinação de ordem~1 ($\mathcal{O}(\Delta t)$) e CN de ordem~2 ($\mathcal{O}(\Delta t^2)$); na \cref{fig:conv-esp}, ambos exibem convergência espacial $\mathcal{O}(h)$ na norma $H^1$; e na \cref{fig:conv-stiff}, CN apresenta erro $H^1$ ordens de grandeza superior ao de EI para passos maiores, em virtude da ausência de L-estabilidade. Os métodos explícitos (EE e Heun) divergiram para os passos $\Delta t$ testados nas malhas utilizadas por excederem o limite de estabilidade $\Delta t_c = 2/\lambda_{\max}$.
+
+% =====================================================================
+\section{Formulação do problema físico}\label{sec:problema-fisico}
+% =====================================================================
+
+\subsection{Geometria e malha}\label{sec:geometria}
+O domínio físico $\Omega \subset \mathbb{R}^3$ representa um segmento helicoidal de fio resistor cuja linha média é parametrizada por
+\[
+  \gamma(s) = 0{,}01\,\big(\cos(10s),\ s,\ \operatorname{sen}(10s)\big), \qquad s \in [-10, 10],
+\]
+com seção transversal circular de raio $r = 0{,}0005\,\si{m}$ ($0{,}5\,\si{mm}$). Como o vetor tangente é $\gamma'(s) = (-0{,}1\operatorname{sen}(10s),\ 0{,}01,\ 0{,}1\cos(10s))$, sua norma é constante:
+\[
+  \|\gamma'(s)\| = \sqrt{10^{-4} + 10^{-2}}.
+\]
+Logo, o comprimento total do fio, a área da seção transversal e o volume analítico são:
+\[
+  L = \int_{-10}^{10} \|\gamma'(s)\|\dd s = 20\sqrt{10^{-4} + 10^{-2}} \approx 2{,}010\,\si{m}, \qquad
+  A = \pi r^2 = \pi(5\times 10^{-4})^2\,\si{m^2}, \qquad
+  V = A L.
+\]
+A fronteira é particionada em $\partial\Omega = \Gamma_{\mathrm{top}} \cup \Gamma_R \cup \Gamma_{\mathrm{bottom}}$, sendo $\Gamma_R$ a superfície lateral da hélice e $\Gamma_{\mathrm{top}}, \Gamma_{\mathrm{bottom}}$ as seções transversais das extremidades. A malha tetraédrica foi gerada no Gmsh varrendo o disco de raio $r$ ao longo de uma \emph{spline} da hélice (\cref{fig:malha-resistor}), resultando em $\num{57047}$ nós e $\num{129251}$ tetraedros.
+
+\begin{figure}[ht]
+  \centering
+  \begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/mesh.png}
+    \caption{Visão global da malha helicoidal.}
+    \label{fig:malha-global}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/mesh_cut.png}
+    \caption{Detalhe em corte das espiras e seções.}
+    \label{fig:malha-corte}
+  \end{subfigure}
+  \caption{Malha tridimensional do resistor helicoidal gerada com o Gmsh.}
+  \label{fig:malha-resistor}
+\end{figure}
+
+\subsection{Modelagem matemática}\label{sec:modelagem}
+O problema térmico no resistor~\cite{incropera} é modelado por:
+\[
+\left\{\begin{array}{rcll}
+  \pd{u}{t} - \alpha\nabla^2 u &=& f(t), & \text{em } \Omega \times (0, T],\\[4pt]
+  \mathbf{q}\cdot\mathbf{n} &=& h_c(t)\,(u - u_\infty), & \text{em } \Gamma_R \times (0, T],\\[4pt]
+  u(\mathbf{x}, 0) &=& u_0 = u_\infty, & \text{em } \Omega,
+\end{array}\right.
+\]
+onde $\mathbf{q} = -k\nabla u$ e $u_\infty = 20\,^\circ\mathrm{C}$. Nas extremidades $\Gamma_{\mathrm{top}} \cup \Gamma_{\mathrm{bottom}}$, comparamos dois cenários:
+\begin{itemize}
+  \item \textbf{Dirichlet:} $u = u_\infty = 20\,^\circ\mathrm{C}$ em $\Gamma_{\mathrm{top}} \cup \Gamma_{\mathrm{bottom}}$;
+  \item \textbf{Neumann:} extremidades termicamente isoladas ($\nabla u \cdot \mathbf{n} = 0$).
+\end{itemize}
+Seguindo o procedimento da \cref{sec:form-var}, a forma variacional específica do resistor é:
+\[
+  \Big\langle v, \pd{u}{t}\Big\rangle + \alpha\langle \nabla v, \nabla u \rangle + \frac{h_c(t)}{\rho c_p}\int_{\GR} u v \dd s
+  = \langle f(t), v \rangle + \frac{h_c(t)}{\rho c_p}\int_{\GR} u_\infty v \dd s, \qquad \forall v \in V_{D0}.
+\]
+Aplicando o método~$\theta$ com $f$ e $h_c$ dependentes do tempo ($\bar{f} = \theta f_{n+1} + (1-\theta)f_n$ e $\bar{h}_c = \theta h_{n+1} + (1-\theta)h_n$), obtemos em cada passo:
+\begin{multline*}
+  \frac{1}{\Delta t}\langle v, u^{n+1}\rangle + \alpha\theta\langle \nabla v, \nabla u^{n+1}\rangle + \frac{\bar{h}_c\,\theta}{\rho c_p}\int_{\GR} v u^{n+1}\dd s \\
+  = \langle \bar{f}, v\rangle + \frac{\bar{h}_c}{\rho c_p}\int_{\GR} v\big(u_\infty - (1-\theta)u^n\big)\dd s + \frac{1}{\Delta t}\langle v, u^n\rangle - \alpha(1-\theta)\langle \nabla v, \nabla u^n\rangle.
+\end{multline*}
+
+\paragraph{Modelagem da fonte por efeito Joule.}
+Pela lei de Joule e pela lei de Ohm, a potência elétrica dissipada no fio de resistência $R = \rho_e L / A$ submetido à tensão $U(t)$ é $P = R i^2 = U(t)^2/R$. Em uma rede de corrente alternada com frequência $\nu = 60\,\si{Hz}$, $U(t) = U_0 \operatorname{sen}(2\pi\nu t)$, a geração volumétrica instantânea $Q(t) = \frac{U_0^2}{R V}\operatorname{sen}^2(2\pi\nu t)$ oscila rapidamente, o que exigiria passos $\Delta t$ minúsculos para acompanhar a frequência da rede. Utilizando o valor eficaz $U_{\mathrm{RMS}} = \sqrt{\nu \int_0^{1/\nu} U^2(t)\dd t} = U_0/\sqrt{2} = 127\,\si{V}$, que fornece exatamente a mesma potência média, obtemos a fonte normalizada equivalente:
+\[
+  \bar{f} = \frac{Q}{\rho c_p} = \frac{U_{\mathrm{RMS}}^2}{R\,|\Omega_h|\,\rho c_p},
+\]
+em que $|\Omega_h|$ é o volume discreto da malha, garantindo que a potência injetada no domínio discreto coincida com $U_{\mathrm{RMS}}^2/R$.
+
+\subsection{Parâmetros utilizados}\label{sec:parametros}
+O resistor é composto por níquel-cromo (NiCr), cujas faixas típicas de propriedades termofísicas e elétricas~\cite{ashby} são $k \in [9, 15]\,\si{W/(m.K)}$, $\rho \in [8300, 8500]\,\si{kg/m^3}$, $c_p \in [430, 450]\,\si{J/(kg.K)}$ e $\rho_e \in [102, 114]\,\mu\Omega\cdot\mathrm{cm}$. Adotamos os valores médios listados na \cref{tab:parametros}.
+
+\begin{table}[ht]
+  \centering\small
+  \begin{tabular}{lc@{\quad}lc}\toprule
+    Condutividade térmica $k$ & $12\,\si{W/(m.K)}$ & Resistividade elétrica $\rho_e$ & $\num{1.08e-6}\,\si{\ohm.m}$\\
+    Densidade $\rho$ & $8400\,\si{kg/m^3}$ & Difusividade térmica $\alpha$ & $\num{3.2468e-6}\,\si{m^2/s}$\\
+    Calor específico $c_p$ & $440\,\si{J/(kg.K)}$ & Tensão eficaz $U_{\mathrm{RMS}}$ & $127\,\si{V}$\\
+    Temperatura inicial / ambiente & $20\,^\circ\mathrm{C}$ & Passo de tempo / tempo final & $\Delta t = 0{,}02\,\si{s}$, $T = 20\,\si{s}$\\\bottomrule
+  \end{tabular}
+  \caption{Parâmetros físicos e numéricos utilizados na simulação do resistor.}
+  \label{tab:parametros}
+\end{table}
+
+O ensaio térmico compreende duas fases~\cite{incropera}:
+\begin{itemize}
+  \item \textbf{Aquecimento ($0 \le t \le 2\,\si{s}$):} fonte ligada ($f = \bar{f}$) com resfriamento forçado em água corrente, $h_c = \SI{15000}{W/(m^2.K)}$.
+  \item \textbf{Resfriamento ($2 < t \le 20\,\si{s}$):} fonte desligada ($f = 0$) com convecção natural em ar parado, $h_c = \SI{50}{W/(m^2.K)}$.
+\end{itemize}
+Devido à rigidez do sistema semidiscreto, as simulações do resistor foram conduzidas com o método de Euler implícito ($\theta = 1$).
+
+% =====================================================================
+\section{Resultados}\label{sec:resultados}
+% =====================================================================
+As \cref{fig:res-dirichlet,fig:res-neumann} mostram a distribuição de temperatura ao longo do resistor nos instantes $t = 0\,\si{s}$, $t = 2\,\si{s}$ (fim do aquecimento) e $t = 20\,\si{s}$ (fim do resfriamento) para os casos com condições de Dirichlet e Neumann nas extremidades.
+
+\begin{figure}[ht]
+  \centering
+  \begin{subfigure}[t]{0.32\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/dirichlet_0.png}
+    \caption{$t = 0\,\si{s}$.}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.32\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/dirichlet_2.png}
+    \caption{$t = 2\,\si{s}$.}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.32\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/dirichlet_20.png}
+    \caption{$t = 20\,\si{s}$.}
+  \end{subfigure}
+  \caption{Evolução térmica do resistor com condição de Dirichlet ($u = 20\,^\circ\mathrm{C}$) nas pontas.}
+  \label{fig:res-dirichlet}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \begin{subfigure}[t]{0.32\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/neumann_0.png}
+    \caption{$t = 0\,\si{s}$.}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.32\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/nemann_2.png}
+    \caption{$t = 2\,\si{s}$.}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.32\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{../../imgs/neumann_20.png}
+    \caption{$t = 20\,\si{s}$.}
+  \end{subfigure}
+  \caption{Evolução térmica do resistor com condição de Neumann homogênea (pontas isoladas).}
+  \label{fig:res-neumann}
+\end{figure}
+
+Durante a fase de aquecimento em água corrente ($h_c = \SI{15000}{W/(m^2.K)}$), a constante de tempo característica é muito inferior a $2\,\si{s}$, de modo que o resistor atinge o regime estacionário ainda durante o aquecimento (a partir de $t \approx 1\,\si{s}$), apresentando perfil parabólico na seção transversal com núcleo mais quente que a superfície. Como o fio é muito longo em relação ao raio ($L/r \approx 4020$), o efeito das condições de contorno nas extremidades fica restrito a uma pequena região junto às pontas, de modo que os comportamentos globais dos casos Dirichlet e Neumann são bastante próximos. Após o desligamento em $t = 2\,\si{s}$, a troca térmica com o ar parado ($h_c = \SI{50}{W/(m^2.K)}$) torna a seção transversal praticamente isotérmica e promove um resfriamento exponencial lento até $t = 20\,\si{s}$.
+
+Do ponto de vista do balanço energético, observou-se na simulação original que o fluxo de saída avaliado diretamente pelo gradiente pós-processado $-\int_{\partial\Omega} k\nabla u_h \cdot \mathbf{n}\dd s$ subestimava a potência injetada $\Qin$ no regime permanente ($\approx 3513\,\si{W}$ frente a $\approx 5836\,\si{W}$). Essa discrepância decorre de dois fatores numéricos: (i) com elementos $\mathbb{P}_1$, o gradiente $\nabla u_h$ é constante por elemento e possui menor precisão na camada limite térmica junto à fronteira $\GR$, ao passo que o fluxo efetivamente conservado pela formulação variacional é o termo de Robin $\int_{\GR} h_c(u_h - u_\infty)\dd s$; e (ii) a diferença de cerca de $8\%$ entre o volume analítico $V = AL$ e o volume discreto $|\Omega_h|$ da aproximação poliédrica da hélice. Corrigindo a normalização da fonte e das médias para utilizar o volume discreto $|\Omega_h|$ e avaliando a saída pelo termo de Robin, o balanço de energia fecha consistentemente com o esquema numérico.
+
+% =====================================================================
+\section{Conclusão}\label{sec:conclusao}
+% =====================================================================
+A implementação da equação do calor por elementos finitos $\mathbb{P}_1$ no Firedrake foi formulada, analisada teoricamente e verificada com sucesso. As soluções manufaturadas confirmaram as taxas teóricas de convergência temporal (ordem~1 para Euler implícito e ordem~2 para Crank--Nicolson) e espacial (ordem~1 na norma $H^1$ para elementos $\mathbb{P}_1$), além de demonstrar numericamente a perda de estabilidade prática do Crank--Nicolson (oscilações espúrias por ausência de L-estabilidade) em problemas \emph{stiff} com dados descontínuos.
+
+Na aplicação física ao resistor helicoidal de níquel-cromo, a disparidade entre as escalas geométricas e os regimes de convecção gera um sistema fortemente \emph{stiff}, tornando os métodos explícitos inviáveis e justificando o uso do Euler implícito, que permanece estável e livre de oscilações inclusive na transição brusca de desligamento em $t = 2\,\si{s}$. Por fim, evidenciou-se a importância de utilizar o volume discreto da malha e o funcional de Robin consistente com a forma variacional para fechar corretamente o balanço térmico do problema.
+
+% =====================================================================
+\begin{thebibliography}{9}
+
+\bibitem{leveque}
+R.~J. LeVeque,
+\emph{Finite Difference Methods for Ordinary and Partial Differential Equations: Steady-State and Time-Dependent Problems},
+SIAM, Philadelphia, 2007.
+
+\bibitem{johnson}
+C.~Johnson,
+\emph{Numerical Solution of Partial Differential Equations by the Finite Element Method},
+Dover Publications / Cambridge University Press, 1987.
+
+\bibitem{firedrake_rk}
+Firedrake Project,
+\emph{DG Advection Demo (Runge--Kutta time stepping)},
+Disponível em: \url{https://www.firedrakeproject.org/demos/DG_advection.py.html}.
+
+\bibitem{incropera}
+F.~P. Incropera, D.~P. DeWitt, T.~L. Bergman e A.~S. Lavine,
+\emph{Fundamentos de Transferência de Calor e de Massa},
+6ª ou 7ª ed., LTC, Rio de Janeiro.
+
+\bibitem{ashby}
+M.~F. Ashby,
+\emph{Materials and the Environment: Eco-informed Material Choice},
+2ª ed., Chapter 15, Butterworth-Heinemann / Elsevier, 2013.
+Disponível em: \url{https://www.sciencedirect.com/book/monograph/9780123859716/materials-and-the-environment}.
+
+\bibitem{firedrake}
+D.~A. Ham \emph{et al.},
+\emph{Firedrake User Manual}, 2023.
+
+\bibitem{gmsh}
+C.~Geuzaine e J.-F. Remacle,
+Gmsh: a 3-D finite element mesh generator with built-in pre- and post-processing facilities,
+\emph{International Journal for Numerical Methods in Engineering}, 79 (2009), 1309--1331.
+
+\end{thebibliography}
+
+\end{document}
