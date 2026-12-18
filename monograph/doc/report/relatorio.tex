@@ -325,7 +325,7 @@ Logo, o comprimento total do fio, a área da seção transversal e o volume anal
 \]
 A fronteira é particionada em $\partial\Omega = \Gamma_{\mathrm{top}} \cup \Gamma_R \cup \Gamma_{\mathrm{bottom}}$, sendo $\Gamma_R$ a superfície lateral da hélice e $\Gamma_{\mathrm{top}}, \Gamma_{\mathrm{bottom}}$ as seções transversais das extremidades. A malha tetraédrica foi gerada no Gmsh varrendo o disco de raio $r$ ao longo de uma \emph{spline} da hélice (\cref{fig:malha-resistor}). Essa malha do pôster (M1, tamanho alvo $h = 0{,}4\,\si{mm}$) tem $\num{57047}$ nós e $\num{129251}$ tetraedros, com cerca de um elemento ao longo do raio; a seção circular é aproximada por um polígono grosseiro e o volume discreto $|\Omega_h|$ fica quase $8\%$ abaixo do exato.
 
-Para estudar o refinamento sem o custo de malhar $2\,\si{m}$ de fio, usamos uma hélice encurtada, $s \in [-1, 1]$, com o mesmo raio do fio, o mesmo raio e passo da hélice e um décimo do comprimento ($L = 0{,}201\,\si{m}$, pouco mais de três espiras). A tensão é reduzida na mesma proporção, $U = 127\,\si{V}\cdot L/L_{\text{pôster}} = 12{,}7\,\si{V}$, o que mantém a densidade de potência $q''' = U^2/(\rho_e L^2)$ igual à do pôster (ver a modelagem da fonte abaixo). Nessa geometria geramos quatro malhas, de $h = 0{,}4\,\si{mm}$ (o mesmo refino da M1) até $h = 0{,}08\,\si{mm}$ (\cref{tab:malhas}).
+Para estudar o refinamento sem o custo de malhar $2\,\si{m}$ de fio, usamos uma hélice encurtada, $s \in [-1, 1]$, com o mesmo raio do fio, o mesmo raio e passo da hélice e um décimo do comprimento ($L = 0{,}201\,\si{m}$, pouco mais de três espiras). A tensão é reduzida na mesma proporção, $U = 127\,\si{V}\cdot L/L_{\text{pôster}} = 12{,}7\,\si{V}$, o que mantém a densidade de potência $q''' = U^2/(\rho_e L^2)$ igual à do pôster (justificativa na \cref{sec:encurtada}). Nessa geometria geramos quatro malhas, de $h = 0{,}4\,\si{mm}$ (o mesmo refino da M1) até $h = 0{,}08\,\si{mm}$ (\cref{tab:malhas}).
 
 \begin{table}[ht]
   \centering\small\setlength{\tabcolsep}{4pt}
@@ -390,6 +390,31 @@ Pela lei de Joule e pela lei de Ohm, a potência elétrica dissipada no fio de r
   \bar{f} = \frac{Q}{\rho c_p} = \frac{U_{\mathrm{RMS}}^2}{R\,V\,\rho c_p} = \frac{U_{\mathrm{RMS}}^2}{\rho_e L^2\,\rho c_p} \approx 1000\,\si{K/s},
 \]
 em que $V = AL$ é o volume exato do fio. A densidade de potência $q''' = U_{\mathrm{RMS}}^2/(\rho_e L^2) \approx \SI{3.70e9}{W/m^3}$ depende de $U/L$. Por isso, na hélice encurtada usamos $U = 12{,}7\,\si{V}$ para $L = 0{,}201\,\si{m}$: a razão $U/L$, e portanto $q'''$ e $\bar f$, são as mesmas do pôster, e todas as malhas aproximam o mesmo problema local.
+
+\subsection{Justificativa da hélice encurtada}\label{sec:encurtada}
+A malha do pôster (M1) tem cerca de um elemento ao longo do raio do fio, o que é pouco para representar o perfil de temperatura na seção. Refinar a hélice completa, porém, é caro. Com $h = 0{,}125\,\si{mm}$, a hélice de $2\,\si{m}$ gera $3{,}8$ milhões de tetraedros e cerca de $\num{890000}$ nós. Nessa malha usamos gradientes conjugados com precondicionador multigrid, porque a memória da fatoração LU cresce muito mais rápido que o número de incógnitas, e cada passo de tempo levou de $4$ a $10\,\si{s}$, ou seja, algumas horas por simulação. A mesma resolução na hélice encurtada usa $\num{382019}$ tetraedros e leva $0{,}09\,\si{s}$ por passo. Isso permitiu ir até $h = 0{,}08\,\si{mm}$, com cerca de cinco elementos no raio.
+
+A redução foi feita cortando um pedaço do mesmo fio, e não fazendo uma miniatura dele. Só mudam o intervalo do parâmetro, de $s \in [-10, 10]$ para $s \in [-1, 1]$, e a tensão aplicada:
+\begin{center}\small
+\begin{tabular}{lcc}\toprule
+  & hélice completa (pôster) & hélice encurtada\\\midrule
+  intervalo de $s$ & $[-10, 10]$ & $[-1, 1]$\\
+  comprimento $L = (s_1 - s_0)\,0{,}01\sqrt{101}$ & $2{,}010\,\si{m}$ & $0{,}201\,\si{m}$\\
+  número de espiras & $31{,}8$ & $3{,}2$\\
+  tensão $U$ & $127\,\si{V}$ & $12{,}7\,\si{V}$\\
+  resistência $R = \rho_e L/A$ & $2{,}76\,\si{\ohm}$ & $0{,}276\,\si{\ohm}$\\
+  potência total $U^2/R$ & $\approx 5{,}8\,\si{kW}$ & $\approx 0{,}58\,\si{kW}$\\\bottomrule
+\end{tabular}
+\end{center}
+Ficam iguais o raio do fio ($r = 0{,}5\,\si{mm}$), o raio da hélice ($1\,\si{cm}$), o passo ($6{,}28\,\si{mm}$ por espira), a curvatura, o material, os coeficientes $h_c$, as temperaturas e o tempo de desligamento. A tensão foi escolhida proporcional ao comprimento, $U = 127\,\si{V}\cdot L/L_{\text{pôster}}$, porque a fonte da equação do calor é a potência por unidade de volume,
+\[
+  q''' = \frac{U^2/R}{A L} = \frac{U^2}{\rho_e L^2},
+\]
+que depende apenas da razão $U/L$. Com isso, $q''' \approx \SI{3.70e9}{W/m^3}$ e $\bar f = q'''/(\rho c_p) \approx 1000\,\si{K/s}$ são os mesmos nas duas geometrias. A corrente $I = U/R \approx 46\,\si{A}$ também é a mesma.
+
+Dessa forma, cada seção do fio encurtado obedece à mesma equação, com a mesma fonte e as mesmas condições na lateral. Os parâmetros adimensionais que controlam o problema local também não dependem de $L$: o número de Biot $h_c r/k$ ($0{,}63$ na água e $0{,}002$ no ar), a razão entre área lateral e volume, $2/r$, o tempo de difusão radial $r^2/\alpha \approx 0{,}08\,\si{s}$ e os comprimentos de aleta $\sqrt{k r/(2h_c)}$ ($0{,}45\,\si{mm}$ na água e $7{,}7\,\si{mm}$ no ar). Reduzir também o raio do fio mudaria todos esses parâmetros, e os resultados deixariam de ser comparáveis.
+
+O que muda é o peso relativo das pontas. As duas seções extremas são as mesmas, mas num fio dez vezes mais curto, de modo que a camada influenciada pela condição de Dirichlet (até cerca de $3\,\si{cm}$ em $t = 20\,\si{s}$, \cref{sec:pontas}) ocupa uma fração maior do volume. Isso afeta a temperatura média com Dirichlet, mas não o patamar com Neumann nem o perfil longe das pontas. A comparação direta confirma a equivalência: com o mesmo $h$, o patamar com Neumann é $85{,}34\,^\circ\mathrm{C}$ na hélice encurtada (S1) e $85{,}33\,^\circ\mathrm{C}$ na completa (M1) com $h = 0{,}4\,\si{mm}$, e $88{,}72$ contra $88{,}71\,^\circ\mathrm{C}$ com $h = 0{,}25\,\si{mm}$ (\cref{fig:umean}b).
 
 \subsection{Parâmetros utilizados}\label{sec:parametros}
 O resistor é composto por níquel-cromo (NiCr), cujas faixas típicas de propriedades termofísicas e elétricas~\cite{ashby} são $k \in [9, 15]\,\si{W/(m.K)}$, $\rho \in [8300, 8500]\,\si{kg/m^3}$, $c_p \in [430, 450]\,\si{J/(kg.K)}$ e $\rho_e \in [102, 114]\,\mu\Omega\cdot\mathrm{cm}$. Adotamos os valores médios listados na \cref{tab:parametros}.
