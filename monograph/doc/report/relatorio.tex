@@ -34,8 +34,6 @@
 \newcommand{\F}{\mathbf{F}}
 \newcommand{\cc}{\mathbf{c}}
 \newcommand{\umean}{u_{\mathrm{mean}}}
-\newcommand{\Qin}{Q_{\mathrm{in}}}
-\newcommand{\Qout}{Q_{\mathrm{out}}}
 
 \newtheorem{proposicao}{Proposição}
 
@@ -50,7 +48,7 @@ Estabilidade, Convergência e Aplicação a um Resistor Helicoidal\\[4pt]
 \maketitle
 
 \begin{abstract}
-Este trabalho apresenta a formulação, implementação e validação numérica da equação do calor transiente utilizando o Método dos Elementos Finitos (MEF) com elementos $\mathbb{P}_1$ no espaço e os métodos $\theta$ e de Heun (Runge--Kutta de 2ª ordem) no tempo. Analisamos a boa postura do problema variacional e dos esquemas discretos, a estabilidade absoluta de métodos explícitos e implícitos e o fenômeno de rigidez (\emph{stiffness}) decorrente da semidiscretização espacial. A verificação do código é realizada por meio de três soluções manufaturadas, isolando respectivamente a convergência temporal, a convergência espacial e as oscilações espúrias de Crank--Nicolson em problemas \emph{stiff}. Por fim, o modelo validado é aplicado à simulação térmica tridimensional de um resistor helicoidal de níquel-cromo aquecido por efeito Joule e resfriado por convecção segundo a lei de resfriamento de Newton, comparando condições de contorno de Dirichlet e Neumann nas extremidades do fio.
+Este trabalho apresenta a formulação, implementação e validação numérica da equação do calor transiente utilizando o Método dos Elementos Finitos (MEF) com elementos $\mathbb{P}_1$ no espaço e os métodos $\theta$ e de Heun (Runge--Kutta de 2ª ordem) no tempo. Analisamos a estabilidade absoluta de métodos explícitos e implícitos e o fenômeno de rigidez (\emph{stiffness}) decorrente da semidiscretização espacial. A verificação do código é realizada por meio de três soluções manufaturadas, isolando respectivamente a convergência temporal, a convergência espacial e as oscilações espúrias de Crank--Nicolson em problemas \emph{stiff}. Por fim, o modelo validado é aplicado à simulação térmica tridimensional de um resistor helicoidal de níquel-cromo aquecido por efeito Joule e resfriado por convecção segundo a lei de resfriamento de Newton, comparando condições de contorno de Dirichlet e Neumann nas extremidades do fio e três malhas de refinamento crescente.
 \end{abstract}
 
 \tableofcontents
@@ -70,11 +68,11 @@ Toda a implementação foi desenvolvida em Python utilizando a biblioteca Firedr
 % =====================================================================
 Os objetivos principais deste trabalho são:
 \begin{enumerate}
-  \item Formular o problema de valor inicial e de contorno da equação do calor com condições de Dirichlet, Neumann e Robin na forma variacional e verificar sua boa postura.
+  \item Formular o problema de valor inicial e de contorno da equação do calor com condições de Dirichlet, Neumann e Robin na forma variacional.
   \item Implementar a semidiscretização espacial por elementos finitos $\mathbb{P}_1$ e a integração temporal pelo método~$\theta$ (Euler explícito, Crank--Nicolson e Euler implícito) e pelo método de Heun (RK2).
   \item Analisar a estabilidade dos esquemas temporais e o comportamento de rigidez (\emph{stiffness}) do sistema semidiscreto.
   \item Validar a implementação por meio de soluções manufaturadas, quantificando as taxas de convergência temporal e espacial e evidenciando a falha de Crank--Nicolson frente a dados iniciais descontínuos.
-  \item Aplicar o código validado à simulação do aquecimento por efeito Joule e resfriamento convectivo de um resistor helicoidal de níquel-cromo, comparando diferentes condições de contorno nas extremidades e analisando o balanço térmico do sistema.
+  \item Aplicar o código validado à simulação do aquecimento por efeito Joule e resfriamento convectivo de um resistor helicoidal de níquel-cromo, comparando diferentes condições de contorno nas extremidades e o efeito do refinamento da malha.
 \end{enumerate}
 
 % =====================================================================
@@ -136,22 +134,6 @@ onde $\langle \cdot, \cdot \rangle$ denota o produto interno em $L^2(\Omega)$, a
   \ell(v) = \int_\Omega f v \dd x + \int_{\GN} \mathcal{F} v \dd s + \int_{\GR} \beta u_\infty v \dd s.
 \]
 
-\subsubsection{Boa postura}\label{sec:boa-postura-var}
-A boa postura da formulação variacional~\eqref{eq:variacional} apoia-se nas propriedades de continuidade e coercividade de $a(\cdot,\cdot)$ no espaço $V_{D0}$~\cite{johnson}:
-\begin{itemize}
-  \item \textbf{Continuidade de $a$:} Pela desigualdade de Cauchy--Schwarz e pelo teorema do traço em $H^1(\Omega)$ ($\|v\|_{L^2(\GR)} \le C_{\mathrm{tr}}\|v\|_{H^1(\Omega)}$), existe $M_a > 0$ tal que
-  \[
-    |a(u, v)| \le \alpha_{\max}\|\nabla u\|_{L^2}\|\nabla v\|_{L^2} + \beta_{\max}\|u\|_{L^2(\GR)}\|v\|_{L^2(\GR)} \le M_a \|u\|_{H^1(\Omega)}\|v\|_{H^1(\Omega)}.
-  \]
-  \item \textbf{Coercividade de $a$:} Para todo $v \in V_{D0}$,
-  \[
-    a(v, v) = \int_\Omega \alpha |\nabla v|^2 \dd x + \int_{\GR} \beta v^2 \dd s \ge \alpha_{\min}\|\nabla v\|_{L^2(\Omega)}^2 + \beta_{\min}\|v\|_{L^2(\GR)}^2.
-  \]
-  Sempre que $|\GD| > 0$ (pela desigualdade de Poincaré--Friedrichs) ou $|\GR| > 0$ com $\beta_{\min} > 0$ (pela desigualdade de Friedrichs generalizada), existe uma constante $\gamma > 0$ tal que $a(v, v) \ge \gamma \|v\|_{H^1(\Omega)}^2$.
-  \item \textbf{Continuidade de $\ell$:} Assumindo $f(t) \in L^2(\Omega)$, $\mathcal{F}(t) \in L^2(\GN)$ e $u_\infty \in L^2(\GR)$, a desigualdade de Cauchy--Schwarz e o teorema do traço garantem $\ell(t) \in V_{D0}^*$.
-\end{itemize}
-Nessas hipóteses (e tomando $u_0 \in L^2(\Omega)$, com levantamento adequado quando $g \ne 0$), o teorema de existência e unicidade para problemas parabólicos lineares~\cite{johnson} assegura que existe uma única solução fraca $u \in L^2(0,T; H^1(\Omega))$ com $\pd{u}{t} \in L^2(0,T; V_{D0}^*)$, dependente continuamente dos dados.
-
 \subsection{Estabilidade de métodos para PVI}\label{sec:estabilidade-pvi}
 Considere o problema de valor inicial (PVI) linear autônomo $\dot{\mathbf{c}}(t) = \mathbf{J}\mathbf{c}(t)$ obtido após semidiscretização espacial, onde $\mathbf{J} = -\M^{-1}\A$. Diagonalizando o sistema pelos autovetores de $\mathbf{J}$, cada modo escalar satisfaz a equação teste de Dahlquist~\cite{leveque}:
 \[
@@ -171,7 +153,7 @@ Ao aplicar um método de passo único com passo $\Delta t > 0$, a evolução dis
 \subsection{Problemas \textit{stiff}}\label{sec:stiff}
 Um sistema de EDOs $\dot{\mathbf{c}} = \mathbf{f}(\mathbf{c}, t)$ é dito rígido (\emph{stiff}) quando apresenta escalas temporais muito distintas simultaneamente — tipicamente, quando os autovalores do Jacobiano satisfazem $\operatorname{Re}(\lambda_i) < 0$ com razão de rigidez $\max_i |\operatorname{Re}(\lambda_i)| / \min_i |\operatorname{Re}(\lambda_i)| \gg 1$~\cite{leveque}.
 
-Na equação do calor discretizada por elementos finitos $\mathbb{P}_1$ em malha quase uniforme de passo $h$, o menor autovalor de $\M^{-1}\A$ é da ordem do primeiro autovalor do operador contínuo (independente de $h$), enquanto o maior cresce como $\lambda_{\max} = \mathcal{O}(\alpha h^{-2})$. Os modos associados a $\lambda_{\max}$ decaem em tempos $\mathcal{O}(h^2/\alpha)$ e não influenciam a solução após os primeiros instantes; contudo, em métodos explícitos eles limitam o passo crítico a $\Delta t_c = 2/\lambda_{\max} = \mathcal{O}(h^2/\alpha)$. Em malhas finas, esse limite torna a integração explícita proibitiva. Por outro lado, métodos apenas A-estáveis e não L-estáveis, como Crank--Nicolson, não amortecem esses modos rígidos quando $\lambda_{\max}\Delta t \gg 1$, produzindo oscilações espúrias de sinal alternado sempre que dados iniciais ou fontes apresentam descontinuidades~\cite{leveque}.
+Na equação do calor discretizada por elementos finitos $\mathbb{P}_1$ em malha quase uniforme de passo $h$, os autovalores $0 < \lambda_1 \le \dots \le \lambda_n$ de $\M^{-1}\A$ satisfazem $\lambda_1 = \mathcal{O}(1)$ (da ordem do primeiro autovalor do operador contínuo, independente de $h$) e $\lambda_n \approx C\alpha h^{-2}$, de modo que $\lambda_n/\lambda_1 = \mathcal{O}(h^{-2})$~\cite{johnson}. Os modos associados a $\lambda_{\max}$ decaem em tempos $\mathcal{O}(h^2/\alpha)$ e não influenciam a solução após os primeiros instantes; contudo, em métodos explícitos eles limitam o passo crítico a $\Delta t_c = 2/\lambda_{\max} = \mathcal{O}(h^2/\alpha)$. Em malhas finas, esse limite torna a integração explícita proibitiva. Por outro lado, métodos apenas A-estáveis e não L-estáveis, como Crank--Nicolson, não amortecem esses modos rígidos quando $\lambda_{\max}\Delta t \gg 1$, produzindo oscilações espúrias de sinal alternado sempre que dados iniciais ou fontes apresentam descontinuidades~\cite{leveque}.
 
 % =====================================================================
 \section{Métodos}\label{sec:metodos}
@@ -239,17 +221,6 @@ Assim, os estágios $K_1, K_2 \in V_{h}^1$ são obtidos resolvendo sequencialmen
 \end{align*}
 atualizando em seguida $u_h^{n+1} = u_h^n + \frac{\Delta t}{2}(K_1 + K_2)$ e aplicando as condições de Dirichlet em $t_{n+1}$.
 
-\subsubsection{Boa postura dos métodos}\label{sec:boa-postura-met}
-Para o método~$\theta$ em~\eqref{eq:theta-fraca}, a forma bilinear associada ao sistema em cada passo é
-\[
-  \tilde{a}(w, v) = \frac{1}{\Delta t}\langle w, v\rangle + \theta\,a(w, v), \qquad w, v \in V_{h0}^1.
-\]
-Como $\langle \cdot, \cdot \rangle$ é o produto interno de $L^2(\Omega)$ (simétrico e positivo definido em $V_{h0}^1$) e $a(\cdot,\cdot)$ é simétrica, contínua e semidefinida positiva (positiva definida se $|\GD|>0$ ou $|\GR|>0$), para todo $\theta \in [0, 1]$ e $\Delta t > 0$ tem-se
-\[
-  \tilde{a}(v, v) \ge \frac{1}{\Delta t}\|v\|_{L^2(\Omega)}^2 + \theta \gamma \|v\|_{H^1(\Omega)}^2 \ge \tilde{\gamma}\|v\|_{H^1(\Omega)}^2,
-\]
-pois todas as normas são equivalentes no espaço de dimensão finita $V_{h0}^1$ (em particular, mesmo para $\theta = 0$, a matriz de massa $\M$ é simétrica positiva definida). Pelo lema de Lax--Milgram, existe uma única solução $u_h^{n+1} \in V_{hg}^1$ em cada passo de tempo~\cite{johnson}. Analogamente, cada estágio do método de Heun resolve um sistema com a forma bilinear $\langle w, v \rangle$, cuja matriz de massa $\M$ é simétrica positiva definida, garantindo existência e unicidade de $K_1$ e $K_2$ a cada passo.
-
 \subsection{Validação dos métodos}\label{sec:validacao}
 Para verificar a implementação em Firedrake, empregamos o Método das Soluções Manufaturadas com três casos complementares:
 
@@ -274,7 +245,7 @@ Calculando as derivadas, tem-se $\pd{u}{t} = -u$ e
   \nabla u = \begin{bmatrix} e^{-t}\cos x \operatorname{sen} y \\ e^{-t}\operatorname{sen} x \cos y \end{bmatrix}, \qquad
   \nabla^2 u = -2e^{-t}\operatorname{sen}(x)\operatorname{sen}(y) = -2u,
 \]
-resultando no termo fonte $f = \pd{u}{t} - \nabla^2 u = u$. Para isolar o erro espacial, fixou-se $\Delta t = 0{,}0005$ até $T = 0{,}2$, refinando a malha com $n \in \{4, 8, 16, 32, 64\}$ ($h = \pi/n$).
+resultando no termo fonte $f = \pd{u}{t} - \nabla^2 u = u$. Para isolar o erro espacial, fixou-se $\Delta t = 0{,}005$ até $T = 0{,}2$, refinando a malha com $n \in \{4, 8, 16, 32, 64\}$ ($h = \pi/n$).
 
 \paragraph{3. Solução manufaturada 3 (oscilações de Crank--Nicolson em problema \textit{stiff}).}
 Em $\Omega = [0, 1]^2$, consideramos a equação homogênea $\pd{u}{t} = \nabla^2 u$ com condição inicial descontínua nas bordas $u(x,y,0) = u_0(x,y) = 1$, condições de Neumann nulas nas laterais $\nabla u(0,y,t)\cdot\mathbf{n} = \nabla u(1,y,t)\cdot\mathbf{n} = 0$ e Dirichlet nulo nas extremidades $u(x,0,t) = u(x,1,t) = 0$. Aplicando separação de variáveis $u(x,y,t) = Z(x,y)T(t)$ e $Z(x,y) = X(x)Y(y)$, obtemos os problemas de autovalores:
@@ -306,29 +277,32 @@ A descontinuidade entre $u_0 = 1$ e $u = 0$ em $y = 0, 1$ excita fortemente os m
 
 \begin{figure}[ht]
   \centering
-  \begin{subfigure}[t]{0.48\linewidth}
-    \centering
-    \includegraphics[width=\linewidth]{../../man_sol1/convergencia_implicitos.png}
-    \caption{Convergência temporal (\texttt{man\_sol1}).}
-    \label{fig:conv-temp}
-  \end{subfigure}\hfill
-  \begin{subfigure}[t]{0.48\linewidth}
-    \centering
-    \includegraphics[width=\linewidth]{../../man_sol2/convergencia_espacial_implicitos.png}
-    \caption{Convergência espacial (\texttt{man\_sol2}).}
-    \label{fig:conv-esp}
-  \end{subfigure}\\[6pt]
-  \begin{subfigure}[t]{0.52\linewidth}
-    \centering
-    \includegraphics[width=\linewidth]{../../man_sol3/convergencia_implicitos.png}
-    \caption{Comportamento de EI e CN no problema \textit{stiff} (\texttt{man\_sol3}).}
-    \label{fig:conv-stiff}
-  \end{subfigure}
-  \caption{Verificação dos métodos na norma $H^1$: (a) ordem~1 para EI e ordem~2 para CN no tempo; (b) ordem~1 no espaço ($\mathcal{O}(h)$) para $\mathbb{P}_1$; (c) degradação de CN frente a modos rígidos.}
+  \includegraphics[width=\linewidth]{figuras/fig_convergencia.pdf}
+  \caption{Erros em $t = T$ com $\mathbb{P}_1$, Euler implícito (IE) e Crank--Nicolson (CN), nas normas $L^2$ e $H^1$. Esquerda: convergência temporal (solução manufaturada~1, malha $32\times32$, $T=1$, $\Delta t = 0{,}05/2^k$). Direita: convergência espacial (solução manufaturada~2, $h = \pi/n$, $\Delta t = 0{,}005$, $T = 0{,}2$).}
   \label{fig:verificacao}
 \end{figure}
 
-Conforme exibido na \cref{fig:verificacao}, os resultados confirmam a teoria: na \cref{fig:conv-temp}, EI apresenta inclinação de ordem~1 ($\mathcal{O}(\Delta t)$) e CN de ordem~2 ($\mathcal{O}(\Delta t^2)$); na \cref{fig:conv-esp}, ambos exibem convergência espacial $\mathcal{O}(h)$ na norma $H^1$; e na \cref{fig:conv-stiff}, CN apresenta erro $H^1$ ordens de grandeza superior ao de EI para passos maiores, em virtude da ausência de L-estabilidade. Os métodos explícitos (EE e Heun) divergiram para os passos $\Delta t$ testados nas malhas utilizadas por excederem o limite de estabilidade $\Delta t_c = 2/\lambda_{\max}$.
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lcccc}\toprule
+    & \multicolumn{2}{c}{temporal} & \multicolumn{2}{c}{espacial}\\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    & EI & CN & EI & CN\\\midrule
+    $L^2$ & $1{,}15$ & $2{,}00$ & $2{,}03$ & $2{,}00$\\
+    $H^1$ & $1{,}01$ & $2{,}00$ & $1{,}00$ & $1{,}00$\\\bottomrule
+  \end{tabular}
+  \caption{Taxas de convergência observadas entre os dois níveis mais finos da \cref{fig:verificacao}.}
+  \label{tab:taxas}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.62\linewidth]{../../man_sol3/convergencia_implicitos.png}
+  \caption{Solução manufaturada~3: erro $H^1$ em $t = T$ de EI e CN com dado inicial descontínuo. CN, sem L-estabilidade, não amortece os modos rígidos e tem erro ordens de grandeza maior.}
+  \label{fig:conv-stiff}
+\end{figure}
+
+Conforme a \cref{fig:verificacao} e a \cref{tab:taxas}, os resultados confirmam a teoria. No teste temporal, como $\mathbb{P}_1$ representa exatamente a solução afim no espaço, o erro é puramente temporal: EI tem ordem~1 ($\mathcal{O}(\Delta t)$) e CN ordem~2 ($\mathcal{O}(\Delta t^2)$). No teste espacial, o passo $\Delta t$ é pequeno o bastante para o erro espacial dominar, e ambos os métodos exibem $\mathcal{O}(h^2)$ em $L^2$ e $\mathcal{O}(h)$ em $H^1$, como esperado para $\mathbb{P}_1$ em domínio convexo. Na \cref{fig:conv-stiff}, CN apresenta erro $H^1$ ordens de grandeza superior ao de EI para os passos maiores, em virtude da ausência de L-estabilidade. Os métodos explícitos (EE e Heun) divergiram para os passos $\Delta t$ testados nas malhas utilizadas por excederem o limite de estabilidade $\Delta t_c = 2/\lambda_{\max}$.
 
 % =====================================================================
 \section{Formulação do problema físico}\label{sec:problema-fisico}
@@ -349,7 +323,23 @@ Logo, o comprimento total do fio, a área da seção transversal e o volume anal
   A = \pi r^2 = \pi(5\times 10^{-4})^2\,\si{m^2}, \qquad
   V = A L.
 \]
-A fronteira é particionada em $\partial\Omega = \Gamma_{\mathrm{top}} \cup \Gamma_R \cup \Gamma_{\mathrm{bottom}}$, sendo $\Gamma_R$ a superfície lateral da hélice e $\Gamma_{\mathrm{top}}, \Gamma_{\mathrm{bottom}}$ as seções transversais das extremidades. A malha tetraédrica foi gerada no Gmsh varrendo o disco de raio $r$ ao longo de uma \emph{spline} da hélice (\cref{fig:malha-resistor}), resultando em $\num{57047}$ nós e $\num{129251}$ tetraedros.
+A fronteira é particionada em $\partial\Omega = \Gamma_{\mathrm{top}} \cup \Gamma_R \cup \Gamma_{\mathrm{bottom}}$, sendo $\Gamma_R$ a superfície lateral da hélice e $\Gamma_{\mathrm{top}}, \Gamma_{\mathrm{bottom}}$ as seções transversais das extremidades. A malha tetraédrica foi gerada no Gmsh varrendo o disco de raio $r$ ao longo de uma \emph{spline} da hélice (\cref{fig:malha-resistor}). Essa malha do pôster (M1, tamanho alvo $h = 0{,}4\,\si{mm}$) tem $\num{57047}$ nós e $\num{129251}$ tetraedros, com cerca de um elemento ao longo do raio; a seção circular é aproximada por um polígono grosseiro e o volume discreto $|\Omega_h|$ fica quase $8\%$ abaixo do exato.
+
+Para estudar o refinamento sem o custo de malhar $2\,\si{m}$ de fio, usamos uma hélice encurtada, $s \in [-1, 1]$, com o mesmo raio do fio, o mesmo raio e passo da hélice e um décimo do comprimento ($L = 0{,}201\,\si{m}$, pouco mais de três espiras). A tensão é reduzida na mesma proporção, $U = 127\,\si{V}\cdot L/L_{\text{pôster}} = 12{,}7\,\si{V}$, o que mantém a densidade de potência $q''' = U^2/(\rho_e L^2)$ igual à do pôster (justificativa na \cref{sec:encurtada}). Nessa geometria geramos quatro malhas, de $h = 0{,}4\,\si{mm}$ (o mesmo refino da M1) até $h = 0{,}08\,\si{mm}$ (\cref{tab:malhas}).
+
+\begin{table}[ht]
+  \centering\small\setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lrrrcrr}\toprule
+    Malha & $h$ [mm] & nós & tetraedros & elementos no raio & erro em $|\Omega_h|$ & erro em $|\GR^h|$\\\midrule
+    M1 (pôster, $2{,}01\,\si{m}$) & $0{,}40$ & $\num{57047}$ & $\num{129251}$ & $1{,}0$ & $-7{,}95\%$ & $-2{,}00\%$\\\midrule
+    S1 & $0{,}40$ & $\num{5713}$ & $\num{12909}$ & $1{,}0$ & $-7{,}90\%$ & $-1{,}96\%$\\
+    S2 & $0{,}25$ & $\num{16725}$ & $\num{54081}$ & $1{,}6$ & $-3{,}06\%$ & $-0{,}73\%$\\
+    S3 & $0{,}125$ & $\num{89056}$ & $\num{382019}$ & $3{,}1$ & $-0{,}73\%$ & $-0{,}15\%$\\
+    S4 & $0{,}08$ & $\num{293840}$ & $\num{1437984}$ & $4{,}8$ & $-0{,}27\%$ & $-0{,}04\%$\\\bottomrule
+  \end{tabular}
+  \caption{Malhas: a do pôster (hélice completa) e a série da hélice encurtada ($s \in [-1, 1]$, $L = 0{,}201\,\si{m}$, $U = 12{,}7\,\si{V}$). Os erros são relativos ao volume $AL$ e à área lateral $2\pi r L$ exatos.}
+  \label{tab:malhas}
+\end{table}
 
 \begin{figure}[ht]
   \centering
@@ -397,9 +387,34 @@ Aplicando o método~$\theta$ com $f$ e $h_c$ dependentes do tempo ($\bar{f} = \t
 \paragraph{Modelagem da fonte por efeito Joule.}
 Pela lei de Joule e pela lei de Ohm, a potência elétrica dissipada no fio de resistência $R = \rho_e L / A$ submetido à tensão $U(t)$ é $P = R i^2 = U(t)^2/R$. Em uma rede de corrente alternada com frequência $\nu = 60\,\si{Hz}$, $U(t) = U_0 \operatorname{sen}(2\pi\nu t)$, a geração volumétrica instantânea $Q(t) = \frac{U_0^2}{R V}\operatorname{sen}^2(2\pi\nu t)$ oscila rapidamente, o que exigiria passos $\Delta t$ minúsculos para acompanhar a frequência da rede. Utilizando o valor eficaz $U_{\mathrm{RMS}} = \sqrt{\nu \int_0^{1/\nu} U^2(t)\dd t} = U_0/\sqrt{2} = 127\,\si{V}$, que fornece exatamente a mesma potência média, obtemos a fonte normalizada equivalente:
 \[
-  \bar{f} = \frac{Q}{\rho c_p} = \frac{U_{\mathrm{RMS}}^2}{R\,|\Omega_h|\,\rho c_p},
+  \bar{f} = \frac{Q}{\rho c_p} = \frac{U_{\mathrm{RMS}}^2}{R\,V\,\rho c_p} = \frac{U_{\mathrm{RMS}}^2}{\rho_e L^2\,\rho c_p} \approx 1000\,\si{K/s},
 \]
-em que $|\Omega_h|$ é o volume discreto da malha, garantindo que a potência injetada no domínio discreto coincida com $U_{\mathrm{RMS}}^2/R$.
+em que $V = AL$ é o volume exato do fio. A densidade de potência $q''' = U_{\mathrm{RMS}}^2/(\rho_e L^2) \approx \SI{3.70e9}{W/m^3}$ depende de $U/L$. Por isso, na hélice encurtada usamos $U = 12{,}7\,\si{V}$ para $L = 0{,}201\,\si{m}$: a razão $U/L$, e portanto $q'''$ e $\bar f$, são as mesmas do pôster, e todas as malhas aproximam o mesmo problema local.
+
+\subsection{Justificativa da hélice encurtada}\label{sec:encurtada}
+A malha do pôster (M1) tem cerca de um elemento ao longo do raio do fio, o que é pouco para representar o perfil de temperatura na seção. Refinar a hélice completa, porém, é caro. Com $h = 0{,}125\,\si{mm}$, a hélice de $2\,\si{m}$ gera $3{,}8$ milhões de tetraedros e cerca de $\num{890000}$ nós. Nessa malha usamos gradientes conjugados com precondicionador multigrid, porque a memória da fatoração LU cresce muito mais rápido que o número de incógnitas, e cada passo de tempo levou de $4$ a $10\,\si{s}$, ou seja, algumas horas por simulação. A mesma resolução na hélice encurtada usa $\num{382019}$ tetraedros e leva $0{,}09\,\si{s}$ por passo. Isso permitiu ir até $h = 0{,}08\,\si{mm}$, com cerca de cinco elementos no raio.
+
+A redução foi feita cortando um pedaço do mesmo fio, e não fazendo uma miniatura dele. Só mudam o intervalo do parâmetro, de $s \in [-10, 10]$ para $s \in [-1, 1]$, e a tensão aplicada:
+\begin{center}\small
+\begin{tabular}{lcc}\toprule
+  & hélice completa (pôster) & hélice encurtada\\\midrule
+  intervalo de $s$ & $[-10, 10]$ & $[-1, 1]$\\
+  comprimento $L = (s_1 - s_0)\,0{,}01\sqrt{101}$ & $2{,}010\,\si{m}$ & $0{,}201\,\si{m}$\\
+  número de espiras & $31{,}8$ & $3{,}2$\\
+  tensão $U$ & $127\,\si{V}$ & $12{,}7\,\si{V}$\\
+  resistência $R = \rho_e L/A$ & $2{,}76\,\si{\ohm}$ & $0{,}276\,\si{\ohm}$\\
+  potência total $U^2/R$ & $\approx 5{,}8\,\si{kW}$ & $\approx 0{,}58\,\si{kW}$\\\bottomrule
+\end{tabular}
+\end{center}
+Ficam iguais o raio do fio ($r = 0{,}5\,\si{mm}$), o raio da hélice ($1\,\si{cm}$), o passo ($6{,}28\,\si{mm}$ por espira), a curvatura, o material, os coeficientes $h_c$, as temperaturas e o tempo de desligamento. A tensão foi escolhida proporcional ao comprimento, $U = 127\,\si{V}\cdot L/L_{\text{pôster}}$, porque a fonte da equação do calor é a potência por unidade de volume,
+\[
+  q''' = \frac{U^2/R}{A L} = \frac{U^2}{\rho_e L^2},
+\]
+que depende apenas da razão $U/L$. Com isso, $q''' \approx \SI{3.70e9}{W/m^3}$ e $\bar f = q'''/(\rho c_p) \approx 1000\,\si{K/s}$ são os mesmos nas duas geometrias. A corrente $I = U/R \approx 46\,\si{A}$ também é a mesma.
+
+Dessa forma, cada seção do fio encurtado obedece à mesma equação, com a mesma fonte e as mesmas condições na lateral. Os parâmetros adimensionais que controlam o problema local também não dependem de $L$: o número de Biot $h_c r/k$ ($0{,}63$ na água e $0{,}002$ no ar), a razão entre área lateral e volume, $2/r$, o tempo de difusão radial $r^2/\alpha \approx 0{,}08\,\si{s}$ e os comprimentos de aleta $\sqrt{k r/(2h_c)}$ ($0{,}45\,\si{mm}$ na água e $7{,}7\,\si{mm}$ no ar). Reduzir também o raio do fio mudaria todos esses parâmetros, e os resultados deixariam de ser comparáveis.
+
+O que muda é o peso relativo das pontas. As duas seções extremas são as mesmas, mas num fio dez vezes mais curto, de modo que a camada influenciada pela condição de Dirichlet (até cerca de $3\,\si{cm}$ em $t = 20\,\si{s}$, \cref{sec:pontas}) ocupa uma fração maior do volume. Isso afeta a temperatura média com Dirichlet, mas não o patamar com Neumann nem o perfil longe das pontas. A comparação direta confirma a equivalência: com o mesmo $h$, o patamar com Neumann é $85{,}34\,^\circ\mathrm{C}$ na hélice encurtada (S1) e $85{,}33\,^\circ\mathrm{C}$ na completa (M1) com $h = 0{,}4\,\si{mm}$, e $88{,}72$ contra $88{,}71\,^\circ\mathrm{C}$ com $h = 0{,}25\,\si{mm}$ (\cref{fig:umean}b).
 
 \subsection{Parâmetros utilizados}\label{sec:parametros}
 O resistor é composto por níquel-cromo (NiCr), cujas faixas típicas de propriedades termofísicas e elétricas~\cite{ashby} são $k \in [9, 15]\,\si{W/(m.K)}$, $\rho \in [8300, 8500]\,\si{kg/m^3}$, $c_p \in [430, 450]\,\si{J/(kg.K)}$ e $\rho_e \in [102, 114]\,\mu\Omega\cdot\mathrm{cm}$. Adotamos os valores médios listados na \cref{tab:parametros}.
@@ -421,7 +436,7 @@ O ensaio térmico compreende duas fases~\cite{incropera}:
   \item \textbf{Aquecimento ($0 \le t \le 2\,\si{s}$):} fonte ligada ($f = \bar{f}$) com resfriamento forçado em água corrente, $h_c = \SI{15000}{W/(m^2.K)}$.
   \item \textbf{Resfriamento ($2 < t \le 20\,\si{s}$):} fonte desligada ($f = 0$) com convecção natural em ar parado, $h_c = \SI{50}{W/(m^2.K)}$.
 \end{itemize}
-Devido à rigidez do sistema semidiscreto, as simulações do resistor foram conduzidas com o método de Euler implícito ($\theta = 1$).
+Devido à rigidez do sistema semidiscreto, as simulações do resistor foram conduzidas com o método de Euler implícito ($\theta = 1$). Em cada passo resolve-se um sistema simétrico positivo definido com matriz $\M/\Delta t + \A$; esse sistema é resolvido por fatoração LU (MUMPS), feita uma vez por fase, já que a matriz só muda quando $h_c$ muda.
 
 % =====================================================================
 \section{Resultados}\label{sec:resultados}
@@ -472,14 +487,75 @@ As \cref{fig:res-dirichlet,fig:res-neumann} mostram a distribuição de temperat
 
 Durante a fase de aquecimento em água corrente ($h_c = \SI{15000}{W/(m^2.K)}$), a constante de tempo característica é muito inferior a $2\,\si{s}$, de modo que o resistor atinge o regime estacionário ainda durante o aquecimento (a partir de $t \approx 1\,\si{s}$), apresentando perfil parabólico na seção transversal com núcleo mais quente que a superfície. Como o fio é muito longo em relação ao raio ($L/r \approx 4020$), o efeito das condições de contorno nas extremidades fica restrito a uma pequena região junto às pontas, de modo que os comportamentos globais dos casos Dirichlet e Neumann são bastante próximos. Após o desligamento em $t = 2\,\si{s}$, a troca térmica com o ar parado ($h_c = \SI{50}{W/(m^2.K)}$) torna a seção transversal praticamente isotérmica e promove um resfriamento exponencial lento até $t = 20\,\si{s}$.
 
-Do ponto de vista do balanço energético, observou-se na simulação original que o fluxo de saída avaliado diretamente pelo gradiente pós-processado $-\int_{\partial\Omega} k\nabla u_h \cdot \mathbf{n}\dd s$ subestimava a potência injetada $\Qin$ no regime permanente ($\approx 3513\,\si{W}$ frente a $\approx 5836\,\si{W}$). Essa discrepância decorre de dois fatores numéricos: (i) com elementos $\mathbb{P}_1$, o gradiente $\nabla u_h$ é constante por elemento e possui menor precisão na camada limite térmica junto à fronteira $\GR$, ao passo que o fluxo efetivamente conservado pela formulação variacional é o termo de Robin $\int_{\GR} h_c(u_h - u_\infty)\dd s$; e (ii) a diferença de cerca de $8\%$ entre o volume analítico $V = AL$ e o volume discreto $|\Omega_h|$ da aproximação poliédrica da hélice. Corrigindo a normalização da fonte e das médias para utilizar o volume discreto $|\Omega_h|$ e avaliando a saída pelo termo de Robin, o balanço de energia fecha consistentemente com o esquema numérico.
+\subsection{Temperatura média no resistor}\label{sec:umean}
+A \cref{fig:umean} mostra a temperatura média $\bar u(t) = |\Omega_h|^{-1}\int_{\Omega_h} u_h\dd x$ nas quatro malhas da hélice encurtada e nos dois cenários. Na fase de água, $\bar u$ sobe em cerca de $0{,}5\,\si{s}$ até um patamar, que é o regime estacionário do aquecimento. Após o desligamento, o resistor esfria de forma aproximadamente exponencial com constante de tempo próxima da estimativa concentrada $\tau = \rho c_p r/(2h_c) \approx 18{,}5\,\si{s}$, de modo que em $t = 20\,\si{s}$ ainda está longe do ambiente.
+
+Para um fio infinito, a solução estacionária do aquecimento é radial e exata:
+\[
+  u(\varrho) = u_\infty + \frac{q''' r}{2h_c} + \frac{q'''}{4k}\big(r^2 - \varrho^2\big),
+\]
+com superfície a $81{,}6\,^\circ\mathrm{C}$, centro a $100{,}9\,^\circ\mathrm{C}$ e média na seção de $91{,}2\,^\circ\mathrm{C}$ (linha pontilhada na \cref{fig:umean}). Com Neumann, o patamar numérico se aproxima desse valor com o refinamento (\cref{fig:umean}b): $85{,}3$ (S1), $88{,}7$ (S2), $90{,}6$ (S3) e $91{,}0\,^\circ\mathrm{C}$ (S4). As diferenças entre malhas sucessivas caem de $3{,}4$ para $1{,}9$ e $0{,}4\,^\circ\mathrm{C}$. Os ``$\times$'' na \cref{fig:umean}b são a hélice completa de $2\,\si{m}$ com $127\,\si{V}$ e o mesmo $h$: $85{,}33$ contra $85{,}34$ com $h = 0{,}4\,\si{mm}$ e $88{,}71$ contra $88{,}72$ com $h = 0{,}25\,\si{mm}$. Isso confirma que a hélice encurtada com tensão proporcional reproduz o problema do pôster.
+
+A diferença em relação ao valor exato vem quase toda da geometria discreta. Com a densidade $q'''$ fixa, o equilíbrio por unidade de comprimento é $q''' A_h = h_c P_h (u_s - u_\infty)$, em que $A_h$ e $P_h$ são a área e o perímetro da seção poligonal. Como a malha perde mais área do que perímetro (\cref{tab:malhas}), a superfície do fio discreto fica mais fria. Usando $A_h/A$ e $P_h/P$ de cada malha, essa estimativa dá $86{,}7$, $89{,}5$, $90{,}8$ e $91{,}1\,^\circ\mathrm{C}$, próxima dos patamares obtidos.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/fig_umean.pdf}
+  \caption{(a) Temperatura média no resistor (hélice encurtada) nas quatro malhas; linhas cheias com Neumann (N) e tracejadas com Dirichlet (D) nas pontas. A faixa sombreada é a fase de água. (b) Patamar do aquecimento ($t = 2\,\si{s}$) contra o tamanho de malha $h$; os ``$\times$'' são a hélice completa do pôster com o mesmo $h$, e a linha pontilhada é a média exata da seção.}
+  \label{fig:umean}
+\end{figure}
+
+\subsection{Efeito das extremidades: Dirichlet e Neumann}\label{sec:pontas}
+Com Dirichlet, as pontas são mantidas a $20\,^\circ\mathrm{C}$; com Neumann, são isoladas. A diferença só aparece perto das extremidades. A \cref{fig:ponta} amplia os primeiros $4\,\si{cm}$ do fio a partir de uma das pontas, com a temperatura no eixo do fio, na malha mais grossa (S1) e na mais fina (S4). Com Neumann, o perfil é plano até a ponta. Com Dirichlet, a temperatura cai para $20\,^\circ\mathrm{C}$ numa camada que cresce com o tempo.
+
+No aquecimento ($t \le 2\,\si{s}$) essa camada tem só cerca de $2\,\si{mm}$. A convecção forte na água ($h_c = \SI{15000}{W/(m^2.K)}$) retira calor pela lateral muito mais depressa do que a condução o leva ao longo do fio, e o comprimento de aleta $m^{-1} = \sqrt{k r/(2h_c)} \approx 0{,}45\,\si{mm}$ dá a ordem de grandeza. No ar ($h_c = \SI{50}{W/(m^2.K)}$), esse comprimento passa a $m^{-1} \approx 7{,}7\,\si{mm}$, e a camada se espalha por difusão: em $t = 20\,\si{s}$ a ponta com Dirichlet influencia cerca de $3\,\si{cm}$ do fio. A \cref{fig:ponta-dif} mostra a diferença $u_N - u_D$ no eixo em escala logarítmica. O efeito na média também depende do comprimento do fio. Na hélice encurtada, as duas camadas de $3\,\si{cm}$ ocupam quase um terço do fio, e $\bar u_N - \bar u_D$ chega a $2{,}3\,^\circ\mathrm{C}$ em $t = 20\,\si{s}$. Na hélice completa, de $2\,\si{m}$, a mesma diferença é de só $0{,}2\,^\circ\mathrm{C}$.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figuras/fig_ponta.pdf}
+  \caption{Zoom na ponta do resistor: temperatura no eixo do fio contra a distância à extremidade, com Neumann (N, cheia) e Dirichlet (D, tracejada), nas malhas S1 e S4. Em $t = 2\,\si{s}$ o eixo horizontal vai só até $10\,\si{mm}$. As pequenas oscilações da S1 em $t = 2\,\si{s}$ vêm da interpolação no eixo com um só elemento no raio.}
+  \label{fig:ponta}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.6\linewidth]{figuras/fig_ponta_dif.pdf}
+  \caption{Diferença entre Neumann e Dirichlet no eixo do fio, na malha S4, para vários instantes.}
+  \label{fig:ponta-dif}
+\end{figure}
+
+\subsection{Comparação entre malhas}\label{sec:comp-malhas}
+A \cref{tab:comp-malhas} reúne as grandezas comparadas nas quatro malhas, e a \cref{fig:radial} mostra o perfil radial no meio do fio no fim do aquecimento. Na S1, com um elemento no raio, o perfil $\mathbb{P}_1$ é um ``telhado'' linear por partes que não representa a parábola. A partir da S3 ele praticamente coincide com a solução exata. A constante de tempo do resfriamento, ajustada em $\bar u - u_\infty$ para $t \ge 3\,\si{s}$, segue a mesma lógica geométrica: a estimativa concentrada com a seção discreta, $\tau_h = \rho c_p A_h/(h_c P_h)$, vale $17{,}4$, $18{,}1$, $18{,}4$ e $18{,}4\,\si{s}$, e tende ao valor exato $18{,}5\,\si{s}$.
+
+\begin{table}[ht]
+  \centering\small
+  \begin{tabular}{lcccccc}\toprule
+    Malha & $\bar u(2\,\si{s})$ & $\bar u(20\,\si{s})$ & $\tau$ ajustado & $\bar u_N - \bar u_D$ em $20\,\si{s}$ & tempo por passo & memória\\\midrule
+    S1 & $85{,}34$ & $43{,}19$ & $17{,}4\,\si{s}$ & $2{,}00$ & $0{,}02\,\si{s}$ & $0{,}4\,\si{GB}$\\
+    S2 & $88{,}72$ & $45{,}37$ & $18{,}1\,\si{s}$ & $2{,}18$ & $0{,}03\,\si{s}$ & $0{,}5\,\si{GB}$\\
+    S3 & $90{,}58$ & $46{,}52$ & $18{,}4\,\si{s}$ & $2{,}27$ & $0{,}09\,\si{s}$ & $0{,}9\,\si{GB}$\\
+    S4 & $90{,}97$ & $46{,}76$ & $18{,}5\,\si{s}$ & $2{,}29$ & $0{,}29\,\si{s}$ & $2{,}7\,\si{GB}$\\\midrule
+    exato (fio infinito) & $91{,}24$ & -- & $18{,}5\,\si{s}$ & -- & -- & --\\\bottomrule
+  \end{tabular}
+  \caption{Comparação entre as malhas da hélice encurtada (Neumann, exceto a quinta coluna; temperaturas em $^\circ\mathrm{C}$). O tempo por passo inclui a carga da malha e a montagem, diluídas em $1000$ passos.}
+  \label{tab:comp-malhas}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.6\linewidth]{figuras/fig_radial.pdf}
+  \caption{Perfil radial de temperatura na seção do meio do fio ($s = 0$) em $t = 2\,\si{s}$, nas quatro malhas, comparado com a solução radial exata.}
+  \label{fig:radial}
+\end{figure}
+
+O custo cresce rapidamente com o refinamento. Ir de $h = 0{,}4$ para $0{,}08\,\si{mm}$ multiplica o número de tetraedros por mais de $100$, e o maior autovalor de $\M^{-1}\A$ cresce como $h^{-2}$~\cite{johnson}, ou seja, cerca de $25$ vezes. O passo crítico de um método explícito cairia na mesma proporção, enquanto o Euler implícito mantém $\Delta t = 0{,}02\,\si{s}$ em todas as malhas. Pela mesma razão, a hélice encurtada foi essencial: com $h = 0{,}125\,\si{mm}$, a hélice completa tem $3{,}8$ milhões de tetraedros e cada passo levou de $4$ a $10\,\si{s}$, contra $0{,}09\,\si{s}$ na S3.
 
 % =====================================================================
 \section{Conclusão}\label{sec:conclusao}
 % =====================================================================
 A implementação da equação do calor por elementos finitos $\mathbb{P}_1$ no Firedrake foi formulada, analisada teoricamente e verificada com sucesso. As soluções manufaturadas confirmaram as taxas teóricas de convergência temporal (ordem~1 para Euler implícito e ordem~2 para Crank--Nicolson) e espacial (ordem~1 na norma $H^1$ para elementos $\mathbb{P}_1$), além de demonstrar numericamente a perda de estabilidade prática do Crank--Nicolson (oscilações espúrias por ausência de L-estabilidade) em problemas \emph{stiff} com dados descontínuos.
 
-Na aplicação física ao resistor helicoidal de níquel-cromo, a disparidade entre as escalas geométricas e os regimes de convecção gera um sistema fortemente \emph{stiff}, tornando os métodos explícitos inviáveis e justificando o uso do Euler implícito, que permanece estável e livre de oscilações inclusive na transição brusca de desligamento em $t = 2\,\si{s}$. Por fim, evidenciou-se a importância de utilizar o volume discreto da malha e o funcional de Robin consistente com a forma variacional para fechar corretamente o balanço térmico do problema.
+Na aplicação física ao resistor helicoidal de níquel-cromo, a disparidade entre as escalas geométricas e os regimes de convecção gera um sistema fortemente \emph{stiff}, tornando os métodos explícitos inviáveis e justificando o uso do Euler implícito, que permanece estável e livre de oscilações inclusive na transição brusca de desligamento em $t = 2\,\si{s}$. Dirichlet e Neumann nas pontas só diferem numa camada junto às extremidades: cerca de $2\,\si{mm}$ no aquecimento em água e cerca de $3\,\si{cm}$ após $18\,\si{s}$ de resfriamento em ar. Por isso, na média do fio de $2\,\si{m}$, a diferença é pequena. Por fim, a série de malhas na hélice encurtada com tensão proporcional ($0{,}2\,\si{m}$ e $12{,}7\,\si{V}$, mesma densidade de potência) mostrou que a malha do pôster subestima a temperatura média em cerca de $6\,^\circ\mathrm{C}$. Esse erro vem principalmente da seção poligonal com um só elemento no raio, que perde $8\%$ do volume. Com $h = 0{,}08\,\si{mm}$ (cerca de cinco elementos no raio), o patamar fica a $0{,}3\,^\circ\mathrm{C}$ da solução radial exata.
 
 % =====================================================================
 \begin{thebibliography}{9}
