@@ -1,0 +1,22 @@
+{
+  "t0": -1.0,
+  "t1": 1.0,
+  "h_alvo": 0.00025,
+  "comprimento_m": 0.2009975124224178,
+  "voltas": 3.183098861837907,
+  "n_nos": 16725,
+  "n_tetraedros": 54081,
+  "aresta_min_m": 0.0001482460644007665,
+  "aresta_max_m": 0.0005468462850588611,
+  "aresta_media_m": 0.00031101423553245777,
+  "elementos_no_raio_aprox": 1.6076434544675995,
+  "volume_discreto_m3": 1.5303441304732125e-07,
+  "volume_exato_m3": 1.5786307710402274e-07,
+  "erro_rel_volume": -0.030587672211150926,
+  "area_lateral_discreta_m2": 0.0006268490127860761,
+  "area_lateral_exata_m2": 0.0006314523084160911,
+  "erro_rel_area_lateral": -0.007290013146933776,
+  "qualidade_minSICN_min": 0.14717453222097973,
+  "qualidade_minSICN_media": 0.8204069735124309,
+  "arquivo": "helix_S2.msh"
+}
